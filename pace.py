@@ -23,7 +23,8 @@ from pathlib import Path
 # `python -m unittest` (and coverage's and mutator's runs of it) drives fakes, not the shops: there nothing is paced or
 # recorded and the real ledger is never opened. test_pace turns pacing back on with its own database and clock.
 OFF = sys.argv[0].endswith("-m unittest")      # what unittest's own __main__ sets it to
-DB = Path(tempfile.gettempdir()) / "shop-pace-test.sqlite" if OFF else Path(__file__).parent / "cache" / "pace.sqlite"
+ROOT = Path(__file__).parent                   # the clone may live anywhere: the hints below name this copy
+DB = Path(tempfile.gettempdir()) / "shop-pace-test.sqlite" if OFF else ROOT / "cache" / "pace.sqlite"
 MAX_WAIT = 20.0      # s a call may sleep for its slot; longer and it is refused (a tool call must answer in time)
 _now, _sleep = time.time, time.sleep
 
@@ -64,7 +65,7 @@ NAMES = {"ozon": "Ozon", "wb": "Wildberries", "ym": "Яндекс Маркет",
          "onlinetrade": "ОНЛАЙН ТРЕЙД.РУ", "technopark": "Технопарк", "pitergsm": "PiterGSM"}
 KINDS = {"check": "проверка на бота", "throttle": "сайт ограничил частоту", "ban": "блокировка по IP"}
 ADVICE = {"check": "Её может пройти человек: попроси пользователя пройти её во вкладке сайта (shop-chrome show), потом выполни "
-                   "~/shop-mcp/shop-pace clear {site}.",
+                   f"{ROOT}/shop-pace clear {{site}}.",
           "throttle": "Это не проверка, сайт просит реже: подожди или займись другими магазинами.",
           "ban": "Её не пройти, можно только ждать: займись другими магазинами, пользователю делать ничего не нужно."}
 # what a block page shows: (where, text, block kind, what it is); text and title only on a short page — a block page is short
@@ -194,7 +195,7 @@ def clear(site, ban=False):
             return f"{_name(site)}: остановки нет"
         if b["kind"] == "ban" and not ban:
             return (f"{_name(site)}: это блокировка по IP, её снимает только время (до {_hm(b['until'])}). Снять раньше может "
-                    f"только пользователь сам: ~/shop-mcp/shop-pace clear --ban {site}")
+                    f"только пользователь сам: {ROOT}/shop-pace clear --ban {site}")
         db.execute("UPDATE blocks SET until = ? WHERE site = ? AND until > ?", (_now(), site, _now()))
         return f"{_name(site)}: остановка снята"
     finally:

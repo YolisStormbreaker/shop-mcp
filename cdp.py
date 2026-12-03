@@ -221,7 +221,7 @@ def _start_chrome():
     sessions, the HTTP server and watch.py are separate processes: the file lock lets one of them start it."""
     if not CHROME_APP.exists():
         raise RuntimeError("Google Chrome не установлен (нет /Applications/Google Chrome.app): установите его, "
-                           "затем ~/shop-mcp/shop-chrome setup")
+                           f"затем {Path(__file__).parent}/shop-chrome setup")
     LOCKS.mkdir(exist_ok=True)
     with open(LOCKS / "chrome-start.lock", "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -240,7 +240,8 @@ def _start_chrome():
                 time.sleep(2)       # let it restore its tabs
                 return
             time.sleep(1)
-    raise RuntimeError("Chrome магазинов не поднялся на 127.0.0.1:9222 за 30 с: выполни ~/shop-mcp/shop-chrome status")
+    raise RuntimeError("Chrome магазинов не поднялся на 127.0.0.1:9222 за 30 с: выполни "
+                       f"{Path(__file__).parent}/shop-chrome status")
 
 
 def _find_tab(domain: str, lock) -> Tab:

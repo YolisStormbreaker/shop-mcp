@@ -147,7 +147,7 @@ class BlockTests(PaceTest):
 
     def test_each_kind_says_what_to_do(self):
         self.assertIn("попроси пользователя пройти её во вкладке сайта (shop-chrome show), потом выполни "
-                      "~/shop-mcp/shop-pace clear ym", str(pace.blocked("ym", "check", "капча Яндекса")))
+                      f"{pace.ROOT}/shop-pace clear ym", str(pace.blocked("ym", "check", "капча Яндекса")))
         self.assertIn("сайт просит реже: подожди или займись другими магазинами", str(pace.blocked("avito", "throttle", "HTTP 439")))
 
     def test_the_block_ends_by_itself(self):
@@ -236,7 +236,7 @@ class StatusTests(PaceTest):
 
 
 class CommandTests(PaceTest):
-    """~/shop-mcp/shop-pace, for scripts and people: status, wait for a slot, clear a stop."""
+    """<repo>/shop-pace, for scripts and people: status, wait for a slot, clear a stop."""
     def run_cli(self, *argv):
         with patch("builtins.print") as out:
             code = pace.main(list(argv))

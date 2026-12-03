@@ -35,7 +35,7 @@ Chrome запускается по требованию: его открывае
 
 Нужно: macOS, Google Chrome в `/Applications`, git и [uv](https://docs.astral.sh/uv/) (`brew install uv` или `curl -LsSf https://astral.sh/uv/install.sh | sh`).
 
-1. Клонировать репозиторий в `~/shop-mcp` — пути в скриптах рассчитаны на это место:
+1. Клонировать репозиторий — место любое, пути в скриптах считаются от самого репозитория:
 
    ```sh
    git clone https://github.com/YolisStormbreaker/shop-mcp.git ~/shop-mcp

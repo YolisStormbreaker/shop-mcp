@@ -93,7 +93,7 @@ INSTRUCTIONS = """\
   Так сайт не банит IP пользователя. Ответ с «⏸» — магазин сейчас закрыт бюджетом или блокировкой: в нём
   сказано, до какого времени и что делать. Не повторяй до этого времени и не обходи запрет другими способами;
   займись другими магазинами. Проверку на бота может пройти только пользователь (shop-chrome show, затем
-  ~/shop-mcp/shop-pace clear <сайт>); блокировку по IP снимает только время. Перед длинной серией запросов
+  <ROOT>/shop-pace clear <сайт>); блокировку по IP снимает только время. Перед длинной серией запросов
   смотри shop_limits; распределяй работу по магазинам, не делай подряд десятки запросов в один.
 - Ответ с «⚠️» или таймаут — проверка на бота или капча. Не повторяй сразу: выполни `shop-chrome show`
   (или попроси пользователя), пусть он пройдёт проверку во вкладке сайта, потом `shop-chrome hide`.
@@ -144,6 +144,7 @@ perekrestok — Перекрёсток, 5ka — Пятёрочка, vkusvill —
 """
 
 INSTRUCTIONS = INSTRUCTIONS.replace("<ROUTING>", "\n".join("  " + line for line in stores.routing()))
+INSTRUCTIONS = INSTRUCTIONS.replace("<ROOT>", str(Path(__file__).parent))
 mcp = FastMCP("shop", instructions=INSTRUCTIONS)
 
 # A stdio server lives as long as the Claude session that started it, often for days, and kept
