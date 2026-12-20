@@ -22,8 +22,9 @@
   магазин; при прерывании сначала вернуть корзину. Заказы не оформлять.
 - Тесты только офлайн: `.venv/bin/python -B -m unittest` (под ним `pace` выключен);
   секреты, `cache/` и `logs/` не попадают в репозиторий, тесты и спеки.
-- Push — только в свой форк `origin` через `tools/mcp-save.py` или GitHub MCP, не через
-  `git push`; модули из `upstream` не перестраивать.
+- Публикация — только через Forge Gateway (`forge_propose`/`forge_lease_request` или
+  `tools/mcp-save.py`), не через `git push`; `origin` — твой форк, `upstream` не
+  перестраивать. GitHub canonical.
 
 Подробности и проверки — в `openspec/specs/request-pacing/spec.md`,
 `openspec/specs/store-catalog/spec.md` и `openspec/config.yaml`.
