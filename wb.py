@@ -144,6 +144,8 @@ def _history(base):
     """Weekly price, kopecks; 404 for some products."""
     try:
         h = [(x["dt"], x["price"]["RUB"] // 100) for x in _get(f"{base}/info/price-history.json")]
+    except pace.Refused:
+        raise
     except Exception:
         return ""
     if not h:
@@ -169,6 +171,8 @@ def item(id_or_url, full=False):
 def _card(nm, base):
     try:
         return _get(f"{base}/info/ru/card.json")   # the page loads it not for every product
+    except pace.Refused:
+        raise
     except Exception as e:
         log.warning("wb item %s: card.json: %s", nm, e)
         return {}

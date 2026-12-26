@@ -162,6 +162,7 @@ def product(id_or_url):
     tab = _tab()
     try:
         d = _post(tab, "v1/product", {"productId": pid, "needCatalogPaths": True, "enableUnavailable": True}, depot)
+        pace.acquire("lavka")                  # the delivery info is a second request of the same call
         info = tab.js(f"""fetch('/api/v1/providers/v2/service-info?' + new URLSearchParams({{'position[location][0]': storeDehydratedState.depotLocation.locationArr[0],
             'position[location][1]': storeDehydratedState.depotLocation.locationArr[1], depotType: {json.dumps(depot)}}}),
             {{credentials: 'include', headers: {{'X-Csrf-Token-Bff': __PAGE_PROPS__.csrfToken}}}}).then(r => r.json()).catch(e => null)""")
@@ -276,7 +277,8 @@ def _qty(tab, pid, depot):
 
 
 def _click(tab, sel):
-    """Click the page's element sel; False when there is none."""
+    """Click the page's element sel; False when there is none.  Each click is a cart write: take a slot first."""
+    pace.acquire("lavka")
     return tab.js(f"(() => {{ const b = document.querySelector('{sel}'); if (!b) return false; b.click(); return true }})()")
 
 

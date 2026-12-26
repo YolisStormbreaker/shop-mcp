@@ -132,6 +132,14 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.remembered(), [1, 2, 4, 5, 7, 8, 9, 11])  # the reserved one may come back
         log.info.assert_called_once_with("watch: %d matching, %d not seen before, %d new under %d ₽", 9, 8, 4, 5000)
 
+    def test_shipping_batch_is_capped_to_ship_max(self):
+        items = [listed(n, "Orange Pi Zero 3 4GB", "4600") for n in range(1, 20)]
+        got, tab, _ = self.main([page(items), page([]), [ship(400)] * avito.SHIP_MAX])
+        paths = [path(n) for n in range(1, avito.SHIP_MAX + 1)]
+        self.assertEqual(tab.js.call_args_list[2], call(f"{avito.SHIP_JS}({json.dumps(paths)})",
+                                                        timeout=15 + 4 * avito.SHIP_MAX))
+        self.assertEqual(len(got), avito.SHIP_MAX)
+
     def test_security_check_stops_the_run(self):
         got, _, _ = self.main([page([listed(1, "Orange Pi Zero 3"), listed(2, "Orange Pi Zero 3"), listed(3, "Orange Pi Zero 3")]),
                                page([]), [ship(400), {"blocked": True}]])

@@ -25,6 +25,7 @@ STATE_JS = r"""(() => { const out = {};
 def record(site, url, wait=15):
     """{url, responses: [{url, status, json, text when not JSON}], state} of one load of url; also saved to
     cache/netlog/<site>/last.json. A block page stops the site through pace like any page load."""
+    pace.check_site(url, site)
     tab = cdp.tab_for(re.sub(r"^www\.", "", urllib.parse.urlsplit(url).hostname or ""))
     try:
         pace.acquire(site, "page")

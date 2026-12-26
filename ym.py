@@ -8,6 +8,7 @@ import re
 import time
 import urllib.parse
 
+import pace
 from cdp import tab_for
 from shoplog import dump, log
 
@@ -62,6 +63,7 @@ def _captcha(tab, what):
     if tab.js(CAPTCHA_JS):
         saved = dump("ym", "captcha", tab.js("document.documentElement.outerHTML"))
         log.warning("ym %s: captcha, page %s", what, saved)
+        pace.blocked("ym", "check", "капча Яндекса")
         return True
     return False
 
@@ -501,6 +503,7 @@ def _step(tab, row, times, button):
     for _ in range(times):
         if not tab.js(find):
             break
+        pace.acquire("ym")                 # each click changes one piece in the cart
         time.sleep(0.6)
         x, y = tab.js("(() => { const r = window.__ymStep.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()")
         for typ in ("mouseMoved", "mousePressed", "mouseReleased"):

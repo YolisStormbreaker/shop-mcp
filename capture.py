@@ -28,6 +28,7 @@ def capture(tab, site, url, patterns, timeout=20, rewrite=None, js=None, optiona
     optional: names the page may never ask for (Wildberries' seller card for its own goods); once every other
     name is in, they get OPTIONAL_WAIT seconds more, not the rest of timeout.
     """
+    pace.check_site(url, site) if url else None
     pace.acquire(site, "page")
     ws = tab.ws
     _send(ws, "Network.enable")

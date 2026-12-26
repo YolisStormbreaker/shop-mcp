@@ -12,9 +12,9 @@ T0 = time.mktime((2026, 11, 8, 15, 0, 0, 0, 0, -1))      # 15:00:00 local
 
 
 class Clock:
-    """pace's clock and sleep: sleeping moves the clock."""
+    """pace's clock and sleep: sleeping moves the clock; on_sleep runs during a nap (a concurrent event)."""
     def __init__(self, t=T0):
-        self.t, self.slept = t, []
+        self.t, self.slept, self.on_sleep = t, [], None
 
     def now(self):
         return self.t
@@ -22,6 +22,8 @@ class Clock:
     def sleep(self, s):
         self.slept.append(round(s, 3))
         self.t += s
+        if self.on_sleep:
+            self.on_sleep()
 
 
 class PaceTest(unittest.TestCase):
@@ -173,6 +175,82 @@ class BlockTests(PaceTest):
         b = pace._block("perekrestok")
         self.assertEqual((b["n1"], b["n10"], b["n60"]), (3, 3, 3))   # the lever to set the caps from real blocks
 
+    def test_servicepipe_caps_stay_below_the_2026_12_26_incident(self):
+        # the check that day had 13/22/22 requests over 1/10/60 min, the ban 4/48/70: every cap must be lower
+        for site in ("perekrestok", "5ka", "samokat"):
+            caps = pace.POLICY[site].caps
+            self.assertLess(caps[0][1], 4)
+            self.assertLess(caps[1][1], 22)
+            self.assertLess(caps[2][1], 70)
+        self.assertEqual(pace.POLICY["samokat"].caps, pace.POLICY["perekrestok"].caps)
+        self.assertGreaterEqual(pace.POLICY["perekrestok"].gap["api"], 10.0)
+        self.assertGreaterEqual(pace.POLICY["perekrestok"].gap["page"], 10.0)
+
+
+    def test_lavka_uses_the_tightest_yandex_group_gap(self):
+        pace.acquire("ym")
+        pace.acquire("lavka")
+        self.assertEqual(self.clock.slept, [2.0])
+
+    def test_lavka_uses_the_tightest_yandex_group_caps(self):
+        for _ in range(12):
+            pace.acquire("lavka")
+        with self.assertRaises(pace.Refused):
+            pace.acquire("lavka")
+
+    def test_a_repeated_same_kind_block_does_not_insert_a_second_row(self):
+        pace.blocked("ym", "check", "капча")
+        first = pace._block("ym")
+        self.clock.t += 60
+        pace.blocked("ym", "check", "капча")
+        self.assertEqual(pace._block("ym")["until"], first["until"])
+
+    def test_site_of_and_check_site(self):
+        self.assertEqual(pace.site_of("https://www.ozon.ru/product/1"), "ozon")
+        self.assertEqual(pace.site_of("https://5d.5ka.ru/api"), "5ka")
+        self.assertIsNone(pace.site_of("https://shop.test/"))
+        pace.check_site("https://www.ozon.ru/", "ozon")
+        with self.assertRaises(ValueError):
+            pace.check_site("https://www.ozon.ru/", "avito")
+
+    def test_a_block_on_one_servicepipe_site_stops_the_other_two(self):
+        pace.blocked("perekrestok", "ban", "«Проблемы со связью» (ServicePipe)")
+        for site in ("5ka", "samokat"):
+            with self.subTest(site), self.assertRaises(pace.Refused) as e:
+                pace.acquire(site)
+            self.assertIn("ServicePipe", str(e.exception))
+
+    def test_servicepipe_sites_share_the_cap(self):
+        for _ in range(3):
+            pace.acquire("perekrestok")
+        with self.assertRaises(pace.Refused):
+            pace.acquire("5ka")
+
+    def test_a_yandex_stop_covers_lavka(self):
+        pace.blocked("ym", "check", "капча Яндекса")
+        with self.assertRaises(pace.Refused):
+            pace.acquire("lavka")
+
+    def test_a_block_recorded_while_waiting_stops_the_woken_request(self):
+        self.clock.on_sleep = lambda: pace.blocked("ozon", "check", "капча")
+        pace.acquire("ozon")
+        with self.assertRaises(pace.Refused) as e:
+            pace.acquire("ozon")             # sleeps 1.5 s; the block lands during the sleep
+        self.assertIn("проверка на бота", str(e.exception))
+
+    def test_clear_without_the_flag_does_not_lift_a_ban_beside_a_check(self):
+        pace.blocked("perekrestok", "ban", "IP")
+        self.clock.t += 1
+        pace.blocked("perekrestok", "check", "проверка")
+        self.assertTrue(pace.clear("perekrestok").startswith("Перекрёсток: это блокировка по IP"))
+        b = pace._block("perekrestok")
+        self.assertEqual(b["kind"], "ban")
+
+    def test_clear_updates_only_the_active_stop(self):
+        pace.blocked("ym", "check", "капча")
+        self.assertEqual(pace.clear("ym"), "Яндекс Маркет: остановка снята")
+        self.assertIsNone(pace._block("ym"))
+
     def test_clear_lifts_a_check_but_not_a_ban(self):
         pace.blocked("ym", "check", "капча")
         self.assertEqual(pace.clear("ym"), "Яндекс Маркет: остановка снята")
@@ -212,11 +290,25 @@ class PageSignTests(PaceTest):
 
 class SuiteTests(unittest.TestCase):
     def test_the_suite_runs_with_pace_off_and_away_from_the_real_ledger(self):
-        """pace knows the suite by unittest's own argv[0]; another runner (pytest) or a change in unittest turns it on and
-        every module test then sleeps and writes the real cache/pace.sqlite — this says so instead of passing quietly."""
+        """pace knows the suite by unittest/pytest being loaded; another runner must not turn it on and make every
+        module test sleep and write the live ledger — this says so instead of passing quietly."""
         self.assertTrue(pace.OFF, "pace is on under this runner: run the tests with `python -m unittest`, then check "
-                                  "cache/pace.sqlite for the rows the tests wrote")
-        self.assertNotEqual(pace.DB, Path(pace.__file__).parent / "cache" / "pace.sqlite")
+                                  "the shared ledger for the rows the tests wrote")
+        self.assertNotEqual(pace.DB, pace.LEGACY_DB)
+        self.assertFalse(str(pace.DB).startswith(str(pace.ROOT)))
+        self.assertFalse(str(pace.SHARED_DB).startswith(str(pace.ROOT)))
+
+    def test_legacy_ledger_is_copied_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            legacy, shared = root / "legacy.sqlite", root / "new" / "pace.sqlite"
+            legacy.write_bytes(b"legacy bytes")
+            with patch.object(pace, "LEGACY_DB", legacy), patch.object(pace, "SHARED_DB", shared), patch.object(pace, "DB", shared):
+                pace._migrate_legacy()
+                self.assertEqual(shared.read_bytes(), b"legacy bytes")
+                shared.write_bytes(b"new bytes")
+                pace._migrate_legacy()
+                self.assertEqual(shared.read_bytes(), b"new bytes")
 
 
 class SpanTests(unittest.TestCase):
@@ -231,7 +323,7 @@ class StatusTests(PaceTest):
         lines = pace.status().splitlines()
         self.assertEqual(lines[0], "запросы к магазинам за 1 / 10 / 60 мин и их пределы (общие для всех процессов); ⏸ — остановлены")
         self.assertIn("Ozon\t2/30\t2/150\t2/600\t", lines)
-        self.assertIn("Перекрёсток\t0/15\t0/60\t0/200\t⏸ блокировка по IP до 21:00 (ещё 6 ч 0 мин): «Проблемы со связью»", lines)
+        self.assertIn("Перекрёсток\t0/3\t0/15\t0/45\t⏸ блокировка по IP до 21:00 (ещё 6 ч 0 мин): «Проблемы со связью»", lines)
 
 
 

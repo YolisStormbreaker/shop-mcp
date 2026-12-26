@@ -293,8 +293,8 @@ class TabTests(unittest.TestCase):
     def test_page_with_a_probe_is_reloaded_and_awaited(self):
         tab, ws = self.tab(value(True), value("https://www.ozon.ru/my"), OK, FAILED, value("loading"), value("complete"))
         tab.heal()
-        self.assertEqual(ws.methods(), ["Runtime.evaluate"] * 2 + ["Page.reload"] + ["Runtime.evaluate"] * 3)
-        self.assertEqual(ws.expressions()[1:], ["location.href"] + ["document.readyState"] * 3)
+        self.assertEqual(ws.methods(), ["Runtime.evaluate"] * 2 + ["Page.reload"] + ["Runtime.evaluate"] * 4)
+        self.assertEqual(ws.expressions()[1:], ["location.href"] + ["document.readyState"] * 3 + [cdp.PROBE_JS])
         cdp.log.warning.assert_called_once_with("debugging probe left in %s, reloading the tab", "https://www.ozon.ru/my")
 
     def test_reload_wait_is_bounded(self):
@@ -302,6 +302,14 @@ class TabTests(unittest.TestCase):
         tab.heal(timeout=3)
         self.assertEqual(ws.expressions().count("document.readyState"), 3)
         self.assertGreaterEqual(self.clock.now, 1003)
+
+    def test_healing_a_shop_page_takes_a_page_slot_and_checks_for_a_block(self):
+        tab, ws = self.tab(value(True), value("https://www.ozon.ru/my"), OK, value("complete"), value(None))
+        with patch.object(cdp, "pace") as pace:
+            pace.site_of.return_value = "ozon"
+            tab.heal()
+        pace.acquire.assert_called_once_with("ozon", "page")
+        pace.check_page.assert_called_once_with("ozon", None)
 
 
 class SiteLockTests(unittest.TestCase):
@@ -378,6 +386,12 @@ class FindTabTests(unittest.TestCase):
         args, http, lock = self.find([target("https://mail.test/", "ws://mail"), target("chrome://newtab/", "ws://newtab")])
         self.assertEqual(args, call("ws://newtab", lock))
         self.assertEqual(http, [call("/json/list")])
+
+    def test_a_lookalike_host_or_query_is_not_the_site_tab(self):
+        args, _, lock = self.find([target("https://notozon.ru/x", "ws://bad"),
+                                   target("https://mail.test/?next=ozon.ru", "ws://query"),
+                                   target("chrome://newtab/", "ws://newtab")])
+        self.assertEqual(args, call("ws://newtab", lock))
 
     def test_tab_is_opened_when_none_is_free(self):
         args, http, lock = self.find([target("https://mail.test/", "ws://mail")], {"webSocketDebuggerUrl": "ws://new"})

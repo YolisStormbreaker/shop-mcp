@@ -269,6 +269,7 @@ def _qty(tab, pid):
 
 
 def _set(tab, pid, qty):
+    pace.acquire("samokat")                # the sync write itself, before the read-back from _qty
     tab.js(f"{SET_JS}({json.dumps(pid)}, {int(qty)})", timeout=40)
     return _qty(tab, pid)
 
