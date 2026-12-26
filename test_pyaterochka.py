@@ -427,9 +427,9 @@ class RemoveFromCartTests(unittest.TestCase):
         got, clicks, gotos = change(pyaterochka.remove_from_cart, Shop(qty=1, kept=[1, 1]), "97001")
         self.assertEqual((got, clicks, gotos), (NOT_REMOVED, [BIN, BIN], [PAGE, RELOAD, RELOAD]))
 
-    def test_minus_the_site_ignores_is_pressed_thirty_times_a_round(self):
+    def test_minus_the_site_ignores_stops_the_round(self):
         got, clicks, _ = change(pyaterochka.remove_from_cart, Shop(qty=2, ignored=[MINUS]), "97001")
-        self.assertEqual((got, clicks), (NOT_REMOVED, [MINUS] * 60))
+        self.assertEqual((got, clicks), (NOT_REMOVED, [MINUS] * 2))
 
     def test_no_buttons(self):
         got, clicks, gotos = change(pyaterochka.remove_from_cart, Shop(qty=1, absent=[BIN]), "97001")

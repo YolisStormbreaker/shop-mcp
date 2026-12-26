@@ -9,6 +9,7 @@ import json
 import time
 from datetime import datetime
 
+import pace
 from cdp import tab_for
 from shoplog import log
 
@@ -58,6 +59,7 @@ def _on_avito(tab):
 def _rpc(tab, *calls):
     """Results of JSON-RPC calls, in order; raises on an RPC error."""
     _on_avito(tab)
+    pace.acquire("avito", cost=max(1, len(calls)))      # the socket talks to the same site as the tab
     r = tab.js(f"{RPC_JS}({json.dumps(SOCKET)}, {json.dumps([list(c) for c in calls])})", timeout=30 + 16 * len(calls))
     res = []
     for (method, params), m in zip(calls, r["out"]):
@@ -98,7 +100,7 @@ def chats(limit=20, unread_only=False, before=None):
     """Chats, newest first."""
     tab = tab_for("avito.ru")
     try:
-        found, seen, offset = [], set(), before
+        found, seen, offset, prev = [], set(), before, None
         while len(found) < limit:
             params = {"limit": 30}
             if offset:
@@ -111,7 +113,10 @@ def chats(limit=20, unread_only=False, before=None):
             seen.update(c["channelId"] for c in page)
             if not r.get("hasMore") or not page:
                 break
-            offset = page[-1]["updated"]
+            nxt = page[-1]["updated"]
+            if prev is not None and nxt >= prev:
+                break                      # the site did not move the cursor: do not loop on the same page
+            prev, offset = nxt, nxt
     finally:
         tab.close()
     more = len(found) > limit
@@ -194,6 +199,7 @@ def _type_and_send(tab, text):
     time.sleep(0.5)
     if (tab.js(f"document.querySelector({json.dumps(INPUT)}).value") or "").strip() != text:
         raise RuntimeError("текст не попал в поле ввода — сообщение не отправлено")
+    pace.acquire("avito")                  # Enter sends the message: one write to the site
     tab.call("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter",
              windowsVirtualKeyCode=13, nativeVirtualKeyCode=13, text="\r")
     tab.call("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter",

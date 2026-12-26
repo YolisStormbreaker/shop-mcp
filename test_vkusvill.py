@@ -242,6 +242,7 @@ class VkusvillApiTests(unittest.TestCase):
         got, urlopen, sleep = self.call(answer({"id": 1}))
         req = urlopen.call_args.args[0]
         self.assertEqual((req.full_url, req.get_header("User-agent"), urlopen.call_args.kwargs), (vkusvill.MCP, "shop-mcp/1.0", {"timeout": 30}))
+        self.assertEqual(req.get_header("Mcp-protocol-version"), "2025-03-26")
         self.assertEqual(json.loads(req.data), {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                                 "params": {"name": "vkusvill_product_details", "arguments": {"id": 1}}})
         self.assertEqual(got, {"id": 1})

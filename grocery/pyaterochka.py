@@ -295,6 +295,7 @@ ADD, PLUS, MINUS, BIN = ("product-detail-add-to-cart-button", "cart-button-incre
 def _press(tab, qa, plu):
     """Click the product's own button and wait (up to 6 s) until the site's cart shows a new quantity."""
     before = _qty(tab, plu)
+    pace.acquire("5ka")                    # a button click sends a cart request
     if not tab.js(f"(() => {{ const b = {MAIN % qa}; if (!b) return false; b.click(); return true }})()"):
         return False
     for _ in range(12):
@@ -357,7 +358,8 @@ def _take_out(tab, plu):
     """Up to 30 presses until the site's cart has none: «−» above one unit, the bin (remove) button at the last one.
     The number of presses."""
     for n in range(30):
-        if not _qty(tab, plu) or not (_press(tab, MINUS, plu) or _press(tab, BIN, plu)):
+        before = _qty(tab, plu)
+        if not before or not (_press(tab, MINUS, plu) or _press(tab, BIN, plu)) or _qty(tab, plu) == before:
             return n
     return 30
 

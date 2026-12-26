@@ -270,7 +270,7 @@ class GoldAppleCartTests(unittest.TestCase):
 
     def test_no_cart_in_this_browser_yet(self):
         got, sent, _, _ = self.call(goldapple.cart, cart_id=None)
-        self.assertEqual((got, sent), ("корзина Золотого яблока пуста", []))
+        self.assertEqual((got, sent), (goldapple.NO_CART, []))
         for fn in (goldapple.add_to_cart, goldapple.remove_from_cart):
             with self.subTest(fn.__name__):
                 got, sent, _, _ = self.call(fn, "19000163536", cart_id=None)

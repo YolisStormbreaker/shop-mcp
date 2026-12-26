@@ -113,6 +113,13 @@ class ChatsTests(unittest.TestCase):
         self.assertEqual(ids(out), ["u2i-new", "u2i-old"])
         self.assertEqual(out.split("\n")[-1].split("\t")[:2], ["u2i-old", "●"])
 
+    def test_a_repeated_cursor_stops_the_loop(self):
+        page = [channel("u2i-a", 100), channel("u2i-b", 90)]
+        tab = avito_tab({"avito.getChats.v5": [ok({"channels": page, "hasMore": True}),
+                                                 ok({"channels": page, "hasMore": True})]})
+        out, _, _ = run(messenger.chats, tab, limit=5)
+        self.assertEqual((len(tab.sent), ids(out)), (2, ["u2i-a", "u2i-b"]))
+
     def test_no_chats(self):
         tab = avito_tab({"avito.getChats.v5": [ok({"hasMore": True})]})
         self.assertEqual(run(messenger.chats, tab)[0], HEAD + "\n(пусто)")

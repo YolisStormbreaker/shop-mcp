@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import avito  # noqa: E402
+import pace  # noqa: E402
 from cdp import tab_for  # noqa: E402
 from shoplog import log  # noqa: E402
 import html  # noqa: E402
@@ -69,12 +70,13 @@ def main():
         for q in QUERIES:
             for x in scan(tab, q):
                 found.setdefault(x["id"], x)
-        fresh = [x for i, x in found.items() if i not in seen]
+        fresh = [x for i, x in found.items() if i not in seen][:avito.SHIP_MAX]   # the shipping batch's own budget limit
         ship = avito._shipping(tab, [urllib.parse.urlparse(x["url"]).path for x in fresh])
     finally:
         tab.close()
     for x, s in zip(fresh, ship):
         if (s or {}).get("blocked"):
+            pace.blocked("avito", "throttle", "HTTP 439 «Доступ ограничен» на запросах доставки")
             break
         if (s or {}).get("reserved"):
             continue  # not marked seen: may come back if the deal falls through

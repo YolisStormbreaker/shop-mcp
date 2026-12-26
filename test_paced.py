@@ -8,10 +8,12 @@ import unittest
 from unittest.mock import MagicMock, call, patch
 
 import avito
+import messenger
 import orders
 import reviews
 import wb
-from grocery import lavka, samokat, vkusvill
+import ym
+from grocery import lavka, pyaterochka, samokat, vkusvill
 
 
 class PacedTests(unittest.TestCase):
@@ -26,6 +28,7 @@ class PacedTests(unittest.TestCase):
         cases = [(avito, lambda: avito._shipping(tab, ["/a", "/b", "/c"]), [call("avito", cost=3)]),   # one slot per item
                  (avito, lambda: avito._shipping(tab, []), []),
                  (lavka, lambda: lavka._post(tab, "cart/v1/retrieve", {}), [call("lavka")]),
+                 (lavka, lambda: lavka._click(tab, ".plus"), [call("lavka")]),
                  (samokat, lambda: samokat._call(tab, "cart", {}), [call("samokat")]),
                  (vkusvill, lambda: vkusvill._cart(tab), [call("vkusvill")]),
                  (orders, lambda: orders._ali_detail(tab, "8100"), [call("ali")]),
@@ -42,6 +45,40 @@ class PacedTests(unittest.TestCase):
         reply.__enter__.return_value = io.BytesIO(json.dumps({"result": {"content": [{"text": json.dumps({"ok": True, "data": 1})}]}}).encode())
         with patch.object(vkusvill.urllib.request, "urlopen", return_value=reply):
             self.asks(vkusvill, lambda: vkusvill._mcp("vkusvill_shops", {}), [call("vkusvill")])
+
+    def test_cart_writes_and_rpc_take_slots(self):
+        tab = MagicMock()
+        tab.js.return_value = False
+        with patch.object(pyaterochka, "pace") as pace, patch.object(pyaterochka, "_qty", return_value=0):
+            pyaterochka._press(tab, pyaterochka.ADD, "97001")
+        self.assertEqual(pace.acquire.call_args_list, [call("5ka")])
+        with patch.object(samokat, "pace") as pace, patch.object(samokat, "_qty", return_value=0):
+            samokat._set(tab, "p1", 2)
+        self.assertEqual(pace.acquire.call_args_list, [call("samokat")])
+        with patch.object(vkusvill, "pace") as pace:
+            vkusvill._click(tab, "x", "1", 0)
+        self.assertEqual(pace.acquire.call_args_list, [call("vkusvill")])
+        tab = MagicMock()
+        tab.js.return_value = {"out": [{"result": 1}, {"result": 2}]}
+        with patch.object(messenger, "_on_avito"), patch.object(messenger, "pace") as pace:
+            got = messenger._rpc(tab, ("m1", {}), ("m2", {}))
+        self.assertEqual((got, pace.acquire.call_args_list), ([1, 2], [call("avito", cost=2)]))
+
+    def test_ym_step_click_takes_a_slot(self):
+        tab = MagicMock()
+        tab.js.side_effect = [True, [10, 20], None]
+        with patch.object(ym, "pace") as pace, patch.object(ym, "_row", return_value={"qty": 2}), \
+                patch.object(ym.time, "sleep"):
+            ym._step(tab, {"sku": "1", "qty": 1}, 1, "PLUS")
+        self.assertEqual(pace.acquire.call_args_list, [call("ym")])
+
+    def test_vkusvill_filtered_search_fetches_the_sites_page_with_a_slot(self):
+        tab = MagicMock()
+        tab.js.return_value = []
+        with patch.object(vkusvill, "_tab", return_value=tab), patch.object(vkusvill, "pace") as pace:
+            got = vkusvill._filtered("сыр", "веган", "popular", 1, 10)
+        self.assertEqual(got["items"], [])
+        self.assertEqual(pace.acquire.call_args_list, [call("vkusvill")])
 
 
 if __name__ == "__main__":

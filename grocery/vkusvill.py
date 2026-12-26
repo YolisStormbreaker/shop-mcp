@@ -33,6 +33,7 @@ def _mcp(tool, args):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}).encode()
     # its anti-bot answers 403 to the default «Python-urllib» agent (any other name passes, 2026-10-13)
     req = urllib.request.Request(MCP, data=body, headers={"Content-Type": "application/json", "User-Agent": "shop-mcp/1.0",
+                                                          "MCP-Protocol-Version": "2025-03-26",
                                                           "Accept": "application/json, text/event-stream"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
@@ -96,6 +97,8 @@ def _site(url):
     try:
         pace.acquire("vkusvill")
         return tab.js(f"{STOCK_JS}({json.dumps(url)})", timeout=40)
+    except pace.Refused:
+        raise
     except Exception as e:
         log.warning("vkusvill site %s: %s", url, e)
         return None
@@ -165,6 +168,7 @@ def _filtered(query, tag, sort, page, limit):
     url = _search_url(q)
     tab = _tab()
     try:
+        pace.acquire("vkusvill")
         cards = tab.js(f"""(async (url) => {{ const doc = new DOMParser().parseFromString(await (await fetch(url, {{credentials: 'include'}})).text(), 'text/html');
           const t = s => (s || '').replace(/\\s+/g, ' ').trim();
           return [...doc.querySelectorAll('.ProductCard[data-id]')].map(c => ({{id: c.dataset.id, name: t(c.querySelector('.js-product-v-tizer__title-text')?.textContent),
@@ -315,6 +319,7 @@ def _el(sel):
 def _click(tab, el, pid, before):
     """Click the element the JS expression el gives and wait (up to 7 s) until the cart shows a new quantity; False when
     there is no such element."""
+    pace.acquire("vkusvill")               # the click is a cart write, the read-back is another request
     if not tab.js(f"(() => {{ const b = {el}; if (!b) return false; b.click(); return true }})()"):
         return False
     for _ in range(14):
@@ -464,8 +469,9 @@ def favorite(id_or_url, remove=False):
     pid = _id(id_or_url)
     tab = _tab()
     try:
-        pace.acquire("vkusvill", cost=2)             # the change, then the list read back
+        pace.acquire("vkusvill")             # the change, then separately the list read back
         r = tab.js(_favorite_js(pid, remove))
+        pace.acquire("vkusvill")
         ids = [x["id"] for x in tab.js(FAV_JS, timeout=40) or []]
     finally:
         tab.close()

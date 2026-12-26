@@ -276,7 +276,9 @@ def cart():
     tab = _ga_tab()
     try:
         cid = _cart_id(tab)
-        d = _state(tab, cid) if cid else {}
+        if not cid:
+            return NO_CART
+        d = _state(tab, cid)
     finally:
         tab.close()
     return BLOCKED if d is None else _cart_text(d)

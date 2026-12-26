@@ -7,6 +7,7 @@ import itertools
 import json
 import subprocess
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -101,17 +102,23 @@ class Tab:
                 return
         except Exception:
             return                      # blank or mid-navigation page: nothing to heal
-        log.warning("debugging probe left in %s, reloading the tab", self.js("location.href", timeout=5))
+        url = self.js("location.href", timeout=5)
+        log.warning("debugging probe left in %s, reloading the tab", url)
+        site = pace.site_of(url)
+        if site:
+            pace.acquire(site, "page")
         self.call("Page.reload")
         deadline = time.time() + timeout
         time.sleep(1.5)
         while time.time() < deadline:
             try:
                 if self.js("document.readyState", timeout=5) == "complete":
-                    return
+                    break
             except Exception:
                 pass
             time.sleep(0.7)
+        if site:
+            pace.check_page(site, self._probe())
 
     def click(self, selector: str) -> bool:
         """Real mouse click (isTrusted) on the element; some sites ignore el.click().
@@ -135,6 +142,7 @@ class Tab:
 
     def goto(self, url: str, site: str, wait_js: str | None = None, timeout: float = 30):
         """Load url once the site's budget gives a slot (pace); a block page there stops the site and raises pace.Refused."""
+        pace.check_site(url, site)
         pace.acquire(site, "page")
         self.call("Page.navigate", url=url)
         self._settle(wait_js, timeout)
@@ -169,7 +177,11 @@ def tab_for(domain: str) -> Tab:
     except BaseException:
         lock.close()
         raise
-    tab.heal()
+    try:
+        tab.heal()
+    except BaseException:
+        tab.close()
+        raise
     return tab
 
 
@@ -251,8 +263,10 @@ def _find_tab(domain: str, lock) -> Tab:
         _start_chrome()
         tabs = _http("/json/list")
     pages = [t for t in tabs if t.get("type") == "page"]
+    domain = domain.removeprefix("www.")
     for t in pages:
-        if domain in t.get("url", ""):
+        h = (urllib.parse.urlparse(t.get("url", "")).hostname or "").lower()
+        if h == domain or h.endswith("." + domain):
             return Tab(t["webSocketDebuggerUrl"], lock)
     blank = [t for t in pages if t.get("url", "").startswith(("about:blank", "chrome://newtab"))]
     t = blank[0] if blank else _http("/json/new?about:blank", method="PUT")
