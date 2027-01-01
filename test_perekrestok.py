@@ -267,7 +267,7 @@ class CallTests(unittest.TestCase):
         self.assertEqual(self.call(tab, "get", "/basket"), {"__error": 403})
         self.assertEqual(self.log.warning.call_args.args[-1], " again after reload")
         tab.goto.assert_called_once()
-        self.pace.blocked.assert_called_once_with("perekrestok", "throttle", "HTTP 403 и после обновления страницы")
+        self.pace.blocked.assert_not_called()     # a refused API call or a logged-out session is not a rate limit
 
     def test_renewal_shows_the_bot_check(self):
         with self.assertRaisesRegex(RuntimeError, "ServicePipe"):

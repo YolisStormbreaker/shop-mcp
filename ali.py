@@ -126,7 +126,8 @@ def search(query, price_min=None, price_max=None, sort="default", limit=30):
     rows = [f"{i+1}\t{x['id']}\t{x['sku']}\t{x['price']}\t{x['title'][:110]}\t{x['rating']}\t{x['sold']}\t{x['by']}\t{x['delivery']}\t{x['store']}"
             for i, x in enumerate(items[:limit])]
     head = ("AliExpress · товар: https://aliexpress.ru/item/<id>.html\n"
-            "«привезут до» = сегодня + максимальный срок из карточки; точная дата — в ali_item\n"
+            "«привезут до» = сегодня + максимальный срок из карточки; точная дата — в ali_item; "
+            "число отзывов поиск AliExpress не отдаёт — смотри ali_item или ali_reviews\n"
             "#\tid\tsku\tцена ₽\tназвание\tрейтинг\tкупили\tпривезут до\tдоставка (срок, цена)\tмагазин")
     return head + "\n" + ("\n".join(rows) if rows else "(пусто)")
 
@@ -154,6 +155,7 @@ def _click_js(tab, js_elem):
     """element.click() in the page.  Not a CDP mouse event: once the mini's display sleeps
     Chrome counts every tab as hidden, and there Input.dispatchMouseEvent waits 5 s for a
     frame and the click is lost (2026-09-30: every variant came back as the first one)."""
+    pace.acquire("ali")                    # the click sends the add-to-cart request
     return bool(tab.js(f"(e => {{ if (!e) return false; e.scrollIntoView({{block: 'center'}}); e.click(); return true; }})({js_elem})"))
 
 

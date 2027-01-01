@@ -7,6 +7,7 @@ import json
 import unittest
 from unittest.mock import MagicMock, call, patch
 
+import ali
 import avito
 import messenger
 import orders
@@ -25,8 +26,10 @@ class PacedTests(unittest.TestCase):
     def test_page_requests(self):
         tab = MagicMock()
         tab.js.return_value = {}
-        cases = [(avito, lambda: avito._shipping(tab, ["/a", "/b", "/c"]), [call("avito", cost=3)]),   # one slot per item
+        cases = [(avito, lambda: avito._shipping(tab, ["/a", "/b", "/c"]),
+                  [call("avito"), call("avito"), call("avito")]),   # one slot per item, spaced by the budget
                  (avito, lambda: avito._shipping(tab, []), []),
+                 (ali, lambda: ali._click_js(tab, "x"), [call("ali")]),
                  (lavka, lambda: lavka._post(tab, "cart/v1/retrieve", {}), [call("lavka")]),
                  (lavka, lambda: lavka._click(tab, ".plus"), [call("lavka")]),
                  (samokat, lambda: samokat._call(tab, "cart", {}), [call("samokat")]),
@@ -71,6 +74,13 @@ class PacedTests(unittest.TestCase):
                 patch.object(ym.time, "sleep"):
             ym._step(tab, {"sku": "1", "qty": 1}, 1, "PLUS")
         self.assertEqual(pace.acquire.call_args_list, [call("ym")])
+
+    def test_ym_review_clicks_take_slots(self):
+        tab = MagicMock()
+        tab.js.return_value = ""
+        with patch.object(ym, "pace") as pace, patch.object(ym.time, "sleep"):
+            ym._sorted_reviews(tab, "low", True)
+        self.assertEqual(pace.acquire.call_args_list, [call("ym"), call("ym"), call("ym")])
 
     def test_vkusvill_filtered_search_fetches_the_sites_page_with_a_slot(self):
         tab = MagicMock()

@@ -58,7 +58,7 @@ POLICY = {
     "ali": DEFAULT,                  # its slider after a burst of review requests (2026-10-22)
     "ym": Policy(gap={"page": 5.0, "api": 2.0}, caps=((60, 12), (600, 60), (3600, 240)), cool=DEFAULT.cool),   # captcha
     "avito": Policy(gap={"page": 6.0, "api": 3.0}, caps=((60, 16), (600, 40), (3600, 120)),   # 439 on bursts, a CGNAT IP;
-                    cool={"check": 1800, "throttle": 1800, "ban": 6 * 3600}),              # a search + its 15 look-ups = 16
+                    cool={"check": 1800, "throttle": 1800, "ban": 6 * 3600}),              # a search + its look-ups = one batch
     "vkusvill": Policy(gap=DEFAULT.gap, caps=((60, 30), (600, 150), (3600, 600)), cool=DEFAULT.cool),         # its API: 429 at 60/min
     "perekrestok": SERVICEPIPE, "5ka": SERVICEPIPE,
     "samokat": Policy(gap={"page": 20.0, "api": SERVICEPIPE.gap["api"]}, caps=SERVICEPIPE.caps,                  # its check after
@@ -92,9 +92,11 @@ ADVICE = {"check": "Её может пройти человек: попроси 
 SIGNS = (("url", "/xpvnsulc/", "check", "проверка ServicePipe"),
          ("url", "showcaptcha", "check", "капча Яндекса"),
          ("slider", True, "check", "слайдер AliExpress"),
+         ("title", "Antibot Challenge Page", "check", "проверка Ozon (Antibot Challenge)"),
          ("text", "Проблемы со связью", "ban", "«Проблемы со связью» (ServicePipe)"),
-         ("title", "Доступ ограничен", "throttle", "«Доступ ограничен» (Авито)"),
-         ("text", "Доступ ограничен", "throttle", "«Доступ ограничен» (Авито)"))
+         # Avito's «Доступ ограничен: проблема с IP» page asks for the captcha checkbox: the user can pass it
+         ("title", "Доступ ограничен", "check", "«Доступ ограничен» (Авито)"),
+         ("text", "Доступ ограничен", "check", "«Доступ ограничен» (Авито)"))
 SHORT = 3000
 
 

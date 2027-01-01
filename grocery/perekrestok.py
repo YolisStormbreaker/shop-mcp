@@ -88,8 +88,8 @@ def _call(tab, method, path, body=None, retried=False):
         log.warning("perekrestok %s %s: %s%s", method, path[:120], d["__error"], " again after reload" if retried else "")
         if d["__error"] in (401, 403) and not retried and _renew(tab):
             return _call(tab, method, path, body, True)
-        if d["__error"] in (401, 403) and retried:
-            pace.blocked("perekrestok", "throttle", f"HTTP {d['__error']} и после обновления страницы")
+        # 401/403 after the renewal is a logged-out session or a refused API call, not a rate limit:
+        # the tree is stopped only by the check page itself (tab.goto -> pace.check_page).
     return d
 
 

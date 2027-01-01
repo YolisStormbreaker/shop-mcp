@@ -3,7 +3,7 @@ and for the cart every step it takes in the tab.  No requests to shops.  Run: .v
 import json
 import re
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call as mock_call, patch
 
 import ym
 
@@ -48,10 +48,10 @@ SNIPPETS = [  # data-zone-data as the site has it: sponsored is a boolean, isCro
              "isCrossBorder": "true", "signals": [{"type": "shop", "title": "Магазин 3"}]}, href="/card/kabel-c/3"),
 ]
 SEARCH_HEAD = ("ссылки относительно https://market.yandex.ru; цены и доставка — для региона из профиля\n"
-               "#\tsku\tс картой Я Банка ₽\tбез карты ₽\tдо скидок ₽\tназвание\tмагазин\tрейтинг · купили\tдоставка\tпометки\tссылка")
-SEARCH_ROWS = ["1\t101\t480\t490\t500\tКабель A\tМагазин 1\t4.8 (10) · 100 купили\tЗавтра , ПВЗ\tпродвижение\t/card/kabel-a/1",
-               "2\t\t\t300\t\tКабель B\t\t\t\tиз-за рубежа\t/card/kabel-b/2",
-               "3\t103\t900\t950\t990\tКабель C\tМагазин 3\t\t\tпродвижение, из-за рубежа\t/card/kabel-c/3"]
+               "#\tsku\tс картой Я Банка ₽\tбез карты ₽\tдо скидок ₽\tназвание\tмагазин\tрейтинг\tоценок\tкупили\tдоставка\tпометки\tссылка")
+SEARCH_ROWS = ["1\t101\t480\t490\t500\tКабель A\tМагазин 1\t4.8\t10\t100\tЗавтра , ПВЗ\tпродвижение\t/card/kabel-a/1",
+               "2\t\t\t300\t\tКабель B\t\t\t\t\t\tиз-за рубежа\t/card/kabel-b/2",
+               "3\t103\t900\t950\t990\tКабель C\tМагазин 3\t\t\t\t\tпродвижение, из-за рубежа\t/card/kabel-c/3"]
 
 
 class YmSearchTests(unittest.TestCase):
@@ -69,6 +69,12 @@ class YmSearchTests(unittest.TestCase):
         got = call(ym.search, SNIPPETS, "usb cable", price_min=100.7, price_max=2000, sort="price", page=2)[0]
         self.assertEqual(got.splitlines()[0], "Яндекс Маркет · страница 2 · карточек: 3, продвигаемых: 2; дальше — page=3 · "
                                               "https://market.yandex.ru/search?text=usb+cable&pricefrom=100&priceto=2000&how=aprice&page=2")
+
+    def test_rating_count_and_purchases_are_parsed(self):
+        self.assertEqual(ym._rating("4.8 (10) · 100 купили"), ("4.8", "10", "100"))
+        self.assertEqual(ym._rating("4.9 (13K) ·"), ("4.9", "13K", ""))
+        self.assertEqual(ym._rating("4.8 · 1 200 купили"), ("4.8", "", "1 200"))
+        self.assertEqual(ym._rating(""), ("", "", ""))
 
     def test_limit_cuts_the_rows_not_the_counts(self):
         got = call(ym.search, SNIPPETS, "usb cable", limit=1)[0]
@@ -117,7 +123,7 @@ class YmItemTests(unittest.TestCase):
         got, tab, _, _ = call(ym.item, FULL_ITEM, CARD + "?sku=5713677624")
         self.assertEqual(got, "\n".join([
             "Кабель A — 939 ₽ с Яндекс Пэй (до скидок 1 561 ₽)", CARD, "⚠️ из-за рубежа",
-            "sku: 5713677624", "бренд: Бренд", "рейтинг: 4.9 (13K)", "магазин: Магазин 1 · 4.8 · 3 года на Маркете",
+            "sku: 5713677624", "бренд: Бренд", "рейтинг: 4.9 · оценок: 13K", "магазин: Магазин 1 · 4.8 · 3 года на Маркете",
             "доставка: Завтра, по клику 0 ₽; Послезавтра, курьер 99 ₽", "фото (shop_images): " + " ".join(PHOTOS[:10]),
             "отзывы: ym_reviews", "характеристики: Длина: 1.2 м; Разъём: USB Type-C", "", DESCRIPTION[:2500]]))
         tab.goto.assert_called_once_with(CARD + "?sku=5713677624", "ym",
@@ -218,6 +224,11 @@ class YmReviewsTests(unittest.TestCase):
         self.assertEqual(got, ym.BLOCKED)
         self.assertEqual(clicks(tab), [])
         tab.close.assert_called_once()
+
+    def test_sort_clicks_take_a_slot(self):
+        with patch.object(ym, "pace") as pace:
+            call(ym.reviews, REVIEWS, CARD, sort="new")
+        self.assertEqual(pace.acquire.call_args_list, [mock_call("ym")] * 2)
 
 
 class Market:
@@ -359,6 +370,11 @@ class YmAddToCartTests(unittest.TestCase):
         got, steps, _ = drive(ym.add_to_cart, Market([[ROW_A], [ROW_A, {**ROW_B, "qty": "1"}]]), "/card/zaryadka-b/1002")
         self.assertEqual(got, "добавлено: sku 1002, в корзине 1 шт.\n" + cart_text(LINE_A, "1002\t1\t1200₽\t\tЗарядка B 1 200 ₽"))
         self.assertEqual(steps, ON_CARD + BUY + [("sleep", 2)] + OPEN + CLOSE)
+
+    def test_the_buy_click_takes_a_slot(self):
+        with patch.object(ym, "pace") as pace:
+            drive(ym.add_to_cart, Market([[ROW_A], [ROW_A, {**ROW_B, "qty": "1"}]]), "/card/zaryadka-b/1002")
+        self.assertEqual(pace.acquire.call_args_list, [mock_call("ym")])
 
     def test_one_plus_on_a_line_already_in_the_cart(self):
         capped = {**ROW_B, "max": "3"}
