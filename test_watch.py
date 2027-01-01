@@ -101,9 +101,12 @@ class MainTests(unittest.TestCase):
         return [int(i) - 1000000000 for i in json.loads(self.seen.read_text())]
 
     def main(self, answers):
-        """watch.main with the tab answering LIST_JS for each query and then SHIP_JS from answers."""
+        """watch.main with the tab answering LIST_JS for each query and one SHIP_JS call per delivery look-up."""
+        flat = []
+        for a in answers:
+            flat.extend(a if isinstance(a, list) else [a])
         tab = MagicMock()
-        tab.js.side_effect = answers
+        tab.js.side_effect = flat
         with patch.object(watch, "tab_for", return_value=tab) as tab_for, patch.object(watch, "log") as log, \
                 patch.object(watch, "SEEN", self.seen):
             got = watch.main()
@@ -118,31 +121,33 @@ class MainTests(unittest.TestCase):
                  listed(10, "Orange Pi Zero 3", link=False)]
         second = [listed(1, "Orange Pi Zero 3 2GB"), listed(5, "Orange Pi Zero 3 4GB", "4800"), listed(6, "Orange Pi Zero 3"),
                   listed(7, "Orange Pi Zero 3", ""), listed(8, "Orange Pi Zero 3"), listed(9, "Orange Pi Zero 3 1GB & корпус", "2700")]
-        offers = [ship(400), ship(400), ship(300, broken=True), ship(400), ship(400, reserved=True), ship(400), NO_LINE, ship(900, 800)]
+        offers = [ship(400), ship(400), ship(300, broken=True), ship(400), ship(400, reserved=True)]
         got, tab, log = self.main([page(first), page(second), offers])
         self.assertEqual(tab.goto.call_args_list, [call(avito.search_url(q, "all", 2000, 5000, "date", 1, True), "avito", wait_js=WAIT)
                                                    for q in watch.QUERIES])
-        paths = [path(n) for n in (11, 1, 2, 5, 6, 7, 8, 9)]
-        self.assertEqual(tab.js.call_args_list[2], call(f"{avito.SHIP_JS}({json.dumps(paths)})", timeout=47))
+        paths = [path(n) for n in (11, 1, 2, 5, 6)]
+        self.assertEqual(tab.js.call_args_list[2:], [
+            call(f"{avito.SHIP_JS}({json.dumps(p)})", timeout=avito.SHIP_TIMEOUT) for p in paths])
         self.assertEqual(got, [
             line(1, 3400, 3000, 400, "Orange Pi Zero 3 2GB", "2 ГБ"),
-            line(9, 3500, 2700, 800, "Orange Pi Zero 3 1GB &amp; корпус", "1 ГБ"),
             line(11, 5000, 4600, 400, "Orange Pi Zero 3 4GB", "4 ГБ"),
             line(2, 2800, 2500, 300, "Orange Pi Zero3 1,5 гб", "1.5 ГБ") + "\n⚠️ по описанию не работает или продаётся как есть"])
-        self.assertEqual(self.remembered(), [1, 2, 4, 5, 7, 8, 9, 11])  # the reserved one may come back
-        log.info.assert_called_once_with("watch: %d matching, %d not seen before, %d new under %d ₽", 9, 8, 4, 5000)
+        self.assertEqual(self.remembered(), [1, 2, 4, 5, 11])  # the reserved one may come back
+        log.info.assert_called_once_with("watch: %d matching, %d not seen before, %d new under %d ₽", 9, 5, 3, 5000)
 
     def test_shipping_batch_is_capped_to_ship_max(self):
         items = [listed(n, "Orange Pi Zero 3 4GB", "4600") for n in range(1, 20)]
         got, tab, _ = self.main([page(items), page([]), [ship(400)] * avito.SHIP_MAX])
         paths = [path(n) for n in range(1, avito.SHIP_MAX + 1)]
-        self.assertEqual(tab.js.call_args_list[2], call(f"{avito.SHIP_JS}({json.dumps(paths)})",
-                                                        timeout=15 + 4 * avito.SHIP_MAX))
+        self.assertEqual(tab.js.call_args_list[2:], [
+            call(f"{avito.SHIP_JS}({json.dumps(p)})", timeout=avito.SHIP_TIMEOUT) for p in paths])
         self.assertEqual(len(got), avito.SHIP_MAX)
 
     def test_security_check_stops_the_run(self):
-        got, _, _ = self.main([page([listed(1, "Orange Pi Zero 3"), listed(2, "Orange Pi Zero 3"), listed(3, "Orange Pi Zero 3")]),
-                               page([]), [ship(400), {"blocked": True}]])
+        with patch.object(watch.pace, "blocked", wraps=watch.pace.blocked) as blocked:
+            got, _, _ = self.main([page([listed(1, "Orange Pi Zero 3"), listed(2, "Orange Pi Zero 3"), listed(3, "Orange Pi Zero 3")]),
+                                   page([]), [ship(400), {"blocked": True}]])
+        blocked.assert_called_once_with("avito", "check", avito.DELIVERY_BLOCK)
         self.assertEqual(got, [line(1, 3400, 3000, 400, "Orange Pi Zero 3", "память не указана")])
         self.assertEqual(self.remembered(), [1])
 

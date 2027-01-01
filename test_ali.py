@@ -3,6 +3,7 @@ No requests to shops.  Run: .venv/bin/python -B -m unittest -v test_ali"""
 import datetime
 import json
 import time
+import types
 import unittest
 from unittest.mock import MagicMock, call, patch
 
@@ -72,8 +73,17 @@ class FetchTests(unittest.TestCase):
         log.error.assert_called_once()
 
 
+class Today(datetime.date):
+    @classmethod
+    def today(cls):
+        return cls(2026, 10, 1)
+
+
+TODAY = Today.today()
+
+
 def by(days):
-    return (datetime.date.today() + datetime.timedelta(days=days)).strftime("%d.%m")
+    return (TODAY + datetime.timedelta(days=days)).strftime("%d.%m")
 
 
 def product(pid, title, price, delivery=(), exp=None, sold="950 купили", store="Test Store"):
@@ -96,7 +106,8 @@ P3 = product("1005006043702745", "Кабель Essager", 131, ["Доставка
 P4 = product("1005009405736390", "Кабель без доставки", 88, exp={"snippet_delivery_eta": "10-12"})
 P5 = product("1005001111111111", "Кабель без срока", 99, store="")
 SEARCH_HEAD = ("AliExpress · товар: https://aliexpress.ru/item/<id>.html\n"
-               "«привезут до» = сегодня + максимальный срок из карточки; точная дата — в ali_item\n"
+               "«привезут до» = сегодня + максимальный срок из карточки; точная дата — в ali_item; "
+               "число отзывов поиск AliExpress не отдаёт — смотри ali_item или ali_reviews\n"
                "#\tid\tsku\tцена ₽\tназвание\tрейтинг\tкупили\tпривезут до\tдоставка (срок, цена)\tмагазин")
 
 
@@ -105,6 +116,11 @@ def results(products, pages=2):
 
 
 class SearchTests(unittest.TestCase):
+    def setUp(self):
+        p = patch.object(ali, "datetime", types.SimpleNamespace(date=Today, timedelta=datetime.timedelta))
+        p.start()
+        self.addCleanup(p.stop)
+
     def search(self, answers, query="кабель usb-c", **kw):
         tab, sent = MagicMock(), []
 

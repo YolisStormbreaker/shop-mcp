@@ -56,6 +56,8 @@ def _get(tab, url, retried=False):
         pass
     log.warning("5ka %s: %s non-JSON%s", url[:150], r["s"], " again" if retried else "")
     if retried:
+        if r["s"]:
+            pace.blocked("5ka", "check", f"ответ {r['s']} не JSON и после перезагрузки вкладки")
         return None
     tab.goto("https://5ka.ru/", "5ka", wait_js="!!document.getElementById('__NEXT_DATA__')")  # renews the WAF cookies
     return _get(tab, url, True)

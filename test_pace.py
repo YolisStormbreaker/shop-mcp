@@ -150,7 +150,9 @@ class BlockTests(PaceTest):
     def test_each_kind_says_what_to_do(self):
         self.assertIn("попроси пользователя пройти её во вкладке сайта (shop-chrome show), потом выполни "
                       f"{pace.ROOT}/shop-pace clear ym", str(pace.blocked("ym", "check", "капча Яндекса")))
-        self.assertIn("сайт просит реже: подожди или займись другими магазинами", str(pace.blocked("avito", "throttle", "HTTP 439")))
+        self.assertIn("shop-chrome show", str(pace.blocked("avito", "check", "«Доступ ограничен» (Авито)")))
+        self.assertIn(f"{pace.ROOT}/shop-pace clear avito", str(pace.blocked("avito", "check", "«Доступ ограничен» (Авито)")))
+        self.assertIn("сайт просит реже: подожди или займись другими магазинами", str(pace.blocked("ozon", "throttle", "HTTP 439")))
 
     def test_the_block_ends_by_itself(self):
         pace.blocked("ym", "check", "капча")
@@ -273,7 +275,8 @@ class PageSignTests(PaceTest):
                  ({**PAGE, "url": "https://market.yandex.ru/showcaptcha?x"}, "ym", "check", "капча Яндекса"),
                  ({**PAGE, "text": "Проблемы со связью.\nПроверьте настройки интернета и VPN", "size": 300}, "perekrestok", "ban",
                   "«Проблемы со связью» (ServicePipe)"),
-                 ({**PAGE, "title": "Доступ ограничен: проблема с IP", "size": 400}, "avito", "throttle", "«Доступ ограничен» (Авито)"),
+                 ({**PAGE, "title": "Доступ ограничен: проблема с IP", "size": 400}, "avito", "check", "«Доступ ограничен» (Авито)"),
+                 ({**PAGE, "title": "Antibot Challenge Page", "size": 400}, "ozon", "check", "проверка Ozon (Antibot Challenge)"),
                  ({**PAGE, "slider": True}, "ali", "check", "слайдер AliExpress")]
         for probe, site, kind, what in cases:
             with self.subTest(site):

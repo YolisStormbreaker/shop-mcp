@@ -101,7 +101,7 @@ def search(query, price_min=None, price_max=None, sort="default", page=1, limit=
     promoted = sum(x["ad"] for x in cards)
     head = (f"Яндекс Маркет · страница {page} · карточек: {len(rows)}, продвигаемых: {promoted}; дальше — page={page + 1} · {url}\n"
             "ссылки относительно https://market.yandex.ru; цены и доставка — для региона из профиля\n"
-            "#\tsku\tс картой Я Банка ₽\tбез карты ₽\tдо скидок ₽\tназвание\tмагазин\tрейтинг · купили\tдоставка\tпометки\tссылка")
+            "#\tsku\tс картой Я Банка ₽\tбез карты ₽\tдо скидок ₽\tназвание\tмагазин\tрейтинг\tоценок\tкупили\tдоставка\tпометки\tссылка")
     return head + "\n" + ("\n".join(rows[:limit]) if rows else "(пусто)")
 
 
@@ -118,13 +118,31 @@ def _search_url(query, price_min, price_max, sort, page):
     return "https://market.yandex.ru/search?" + urllib.parse.urlencode(qs)
 
 
+def _rating(text):
+    """«4.8 (10) · 100 купили» / card «4.9 (13K) ·» -> рейтинг, число оценок, число покупок."""
+    text = (text or "").strip()
+    rating = count = bought = ""
+    m = re.match(r"(\d(?:[.,]\d+)?)", text)
+    if m:
+        rating = m.group(1)
+    m = re.search(r"\(([^)]+)\)", text)
+    if m:
+        count = m.group(1).strip()
+    m = re.search(r"([\d\s\u00a0]+)\s*купил", text)
+    if m:
+        bought = re.sub(r"[\s\u00a0]+", " ", m.group(1)).strip()
+    return rating, count, bought
+
+
 def _snippet(s):
     """One card from the snippet's data-zone-data and the texts around it."""
     z = s["zone"]
     shop = next((x.get("title") for x in z.get("signals") or [] if x.get("type") == "shop"), None)
+    rating, ratings, bought = _rating(s["reviews"])
     return {"sku": z.get("marketSku") or "", "title": z.get("title") or s["title"], **_prices(z), "shop": shop or "",
             "ad": bool(z.get("sponsored")), "cross": z.get("isCrossBorder") == "true",  # a string, "true" or "false"
-            "delivery": s["delivery"], "reviews": s["reviews"], "url": s["href"].split("?")[0]}
+            "delivery": s["delivery"], "rating": rating, "ratings": ratings, "bought": bought,
+            "url": s["href"].split("?")[0]}
 
 
 def _prices(z):
@@ -144,7 +162,7 @@ def _unique(items):
 def _search_row(n, x):
     marks = ", ".join(m for m, on in (("продвижение", x["ad"]), ("из-за рубежа", x["cross"])) if on)
     return (f"{n}\t{x['sku']}\t{x['card']}\t{x['nocard'] or x['price']}\t{x['price'] if x['nocard'] else ''}\t{x['title']}\t"
-            f"{x['shop']}\t{x['reviews']}\t{x['delivery']}\t{marks}\t{x['url']}")
+            f"{x['shop']}\t{x['rating']}\t{x['ratings']}\t{x['bought']}\t{x['delivery']}\t{marks}\t{x['url']}")
 
 
 def _absolute(url):
@@ -170,7 +188,9 @@ def item(url, full=False):
 def _item(p):
     """The card page's texts -> the fields of the card."""
     z = p["zone"]
-    return {**p, "rating": re.sub(r"\s*·$", "", p["rating"]), "description": p["description"].removesuffix("Всё описание").rstrip(),
+    rating, ratings, _ = _rating(p["rating"])
+    return {**p, "rating": rating, "ratings": ratings,
+            "description": p["description"].removesuffix("Всё описание").rstrip(),
             "delivery": [_delivery(v) for v in p["delivery"]], "specs": _specs(p["specs"]), "photos": _gallery(p["photos"]),
             "sku": z.get("marketSku") or "", "cross": z.get("isCrossBorder") == "true"}
 
@@ -201,7 +221,8 @@ def _card(r, url, full):
     lines = [_price_line(r), url.split("?")[0]]
     if r["cross"]:
         lines.append("⚠️ из-за рубежа")
-    lines += [f"{k}: {v}" for k, v in (("sku", r["sku"]), ("бренд", r["vendor"]), ("рейтинг", r["rating"]),
+    rating = r["rating"] + (f" · оценок: {r['ratings']}" if r.get("ratings") else "")
+    lines += [f"{k}: {v}" for k, v in (("sku", r["sku"]), ("бренд", r["vendor"]), ("рейтинг", rating),
               ("магазин", f"{r['shop']} · {r['trust']}".strip(" ·"))) if v]
     if r["delivery"]:
         lines.append("доставка: " + "; ".join(r["delivery"]))
@@ -265,6 +286,7 @@ def _sorted_reviews(tab, sort, this_variant):
         _redraw(tab, "document.querySelector('[data-zone-name=thisOptionTab]')?.querySelector('button,a,input,label')?.click()"
                      " || document.querySelector('[data-zone-name=thisOptionTab]')?.click()")
     if sort != "useful":
+        pace.acquire("ym")                 # the chip click fetches the reviews again
         tab.js("document.querySelector('[data-auto=\"product-reviews-sort\"]')?.click()")
         time.sleep(0.8)
         _redraw(tab, f"document.querySelector('[data-auto=\"more-actions-{REVIEW_SORTS[sort]}\"]')?.click()")
@@ -274,6 +296,7 @@ def _sorted_reviews(tab, sort, this_variant):
 def _redraw(tab, js):
     """Run js (a click), then wait up to 8 s for the list to show another first review."""
     first = tab.js(f"{REVIEW_ITEMS}[0]?.innerText || ''")
+    pace.acquire("ym")                     # the click loads another slice of reviews
     tab.js(js)
     for _ in range(20):
         time.sleep(0.4)
@@ -393,6 +416,7 @@ def _add(tab, url, quantity):
     if refused:
         return refused
     if offer["buy"]:
+        pace.acquire("ym")                 # adding the first piece is a write to the site
         tab.click(BUY)
         time.sleep(2)
     rows = _open_cart(tab)

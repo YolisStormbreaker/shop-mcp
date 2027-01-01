@@ -76,7 +76,7 @@ def main():
         tab.close()
     for x, s in zip(fresh, ship):
         if (s or {}).get("blocked"):
-            pace.blocked("avito", "throttle", "HTTP 439 «Доступ ограничен» на запросах доставки")
+            pace.blocked("avito", "check", avito.DELIVERY_BLOCK)
             break
         if (s or {}).get("reserved"):
             continue  # not marked seen: may come back if the deal falls through

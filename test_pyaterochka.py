@@ -297,6 +297,12 @@ class GetTests(unittest.TestCase):
         self.assertIsNone(got)
         self.assertEqual(tab.goto.call_args_list, [HOME])
         self.assertEqual(log.warning.call_args_list[1], call("5ka %s: %s non-JSON%s", "https://5d.5ka.ru/api/x", 0, " again"))
+        self.pace.blocked.assert_not_called()     # a network failure is not a bot check
+
+    def test_waf_page_twice_records_check(self):
+        got, _, _, _ = self.get({"s": 403, "b": "<html>"}, {"s": 403, "b": "<html>"})
+        self.assertIsNone(got)
+        self.pace.blocked.assert_called_once_with("5ka", "check", "ответ 403 не JSON и после перезагрузки вкладки")
 
 
 ADD, PLUS, MINUS, BIN = ("product-detail-add-to-cart-button", "cart-button-increment-button", "cart-button-decrement-button",
