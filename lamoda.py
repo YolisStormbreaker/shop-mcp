@@ -248,6 +248,9 @@ def _geo(tab):
     return {"aoid": aoid} if aoid else None
 
 
+GEO_MISSING = "⚠️ не нашёл регион доставки Lamoda (cookie gd_aoid): открой сайт и выбери город"
+
+
 def _lines(d):
     return [i for p in (d or {}).get("packages") or [] for i in p.get("items") or []]
 
@@ -292,7 +295,7 @@ def add_to_cart(sku_or_url, size=None, quantity=1):
             return pick
         geo = _geo(tab)
         if not geo:
-            return "⚠️ не нашёл регион доставки Lamoda (cookie gd_aoid): открой сайт и выбери город"
+            return GEO_MISSING
         _api(tab, "POST", "/api/v1/cart/add", {"sku": pick["sku"], "geo": geo})
         d = _api(tab, "GET", "/api/v1/cart/get")
         line = _cart_line(d, pick["sku"])
@@ -321,7 +324,7 @@ def _product_sku(sku_or_url):
 def _pick_size(sizes, size):
     """The size to put in the cart from the page's [{sku, title, brand, stock}], or the answer why there is none."""
     if not sizes:
-        return BLOCKED
+        return "у товара нет размеров, которые можно заказать: в корзину не положить"      # the card has no size to order, not a bot check
     names = ", ".join(map(_size_name, sizes))
     if size is None and len(sizes) > 1:
         return "у товара несколько размеров, укажи size: " + names
@@ -405,7 +408,10 @@ def remove_from_cart(size_sku):
             return BLOCKED
         if not _has(d, size_sku):
             return "такого sku размера в корзине нет\n" + _cart_text(d)
-        _api(tab, "POST", "/api/v1/cart/remove", {"skus": [size_sku], "geo": _geo(tab)})
+        geo = _geo(tab)
+        if not geo:
+            return GEO_MISSING
+        _api(tab, "POST", "/api/v1/cart/remove", {"skus": [size_sku], "geo": geo})
         d = _api(tab, "GET", "/api/v1/cart/get")
     finally:
         tab.close()

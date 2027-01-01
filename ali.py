@@ -9,7 +9,7 @@ import time
 
 import pace
 import textsearch
-from cdp import site_tab
+from cdp import resolve_short, site_tab
 from shoplog import dump, log
 
 SORTS = {"default": "", "orders": "total_tranpro_desc", "price": "price_asc", "price_desc": "price_desc"}
@@ -144,6 +144,10 @@ COMBO_BTN = _BTN % "b.innerText.trim().startsWith('В комбо-корзину'
 PAGE_READY = _BTN % "/^(В корзину|В комбо-корзину|Купить сейчас)/.test(b.innerText.trim())"
 
 
+SHORT_LINK = re.compile(r"^https?://(?:www\.)?ali\.click/[^/?#]+")
+SHORT_ERROR = "короткая ссылка не привела на товар: {url!r}"
+
+
 def _item_id(id_or_url):
     m = re.search(r"(?:item/(?:\d+_)?)?(\d{9,})", str(id_or_url))
     if not m:
@@ -223,7 +227,7 @@ CONTENT_JS = """({chars: document.querySelector('#characteristics_anchor')?.inne
 
 
 def item(id_or_url, sku=None, list_variants=True, full=False):
-    item_id = _item_id(id_or_url)
+    item_id = resolve_short(id_or_url, "ali", SHORT_LINK, _item_id, SHORT_ERROR, _tab)
     tab = _tab()
     try:
         _open_item(tab, item_id, sku)
@@ -278,7 +282,7 @@ def reviews(id_or_url, sort="useful", with_media=False, page=1, query=None):
     query has no server side: it reads on from `page` and keeps the matches."""
     if sort not in REVIEW_SORTS:
         return f"sort: одно из {', '.join(REVIEW_SORTS)}"
-    item_id = _item_id(id_or_url)
+    item_id = resolve_short(id_or_url, "ali", SHORT_LINK, _item_id, SHORT_ERROR, _tab)
     alts = textsearch.alts(query)
     tab = _tab()
     rows, scanned, pages = [], 0, 0
@@ -338,7 +342,7 @@ def _count(tab):
 
 
 def add_to_cart(id_or_url, sku=None, options=None):
-    item_id = _item_id(id_or_url)
+    item_id = resolve_short(id_or_url, "ali", SHORT_LINK, _item_id, SHORT_ERROR, _tab)
     tab = _tab()
     try:
         if options:
@@ -419,10 +423,15 @@ def remove_from_cart(cart_id_or_item_id):
             return f"в корзине нет строки {key}\n" + _cart_text(tab)
         ids = [r["cart_id"] for r in hit]
         keep = [r["cart_id"] for r in rows if r["checked"] and r["cart_id"] not in ids]
-        r = _fetch(tab, "/aer-jsonapi/v4/cart/hot/items/delete",
-                   {"ids": ids, "selection": keep, "selectAll": False, "currentPage": 1, "sortType": 2})
+        _fetch(tab, "/aer-jsonapi/v4/cart/hot/items/delete",
+               {"ids": ids, "selection": keep, "selectAll": False, "currentPage": 1, "sortType": 2})
         _open_cart(tab)
-        return f"удалено строк: {len(ids)}\n" + _cart_text(tab)
+        # the delete answer says nothing about what happened: the cart read again does
+        left = [r["cart_id"] for r in (tab.js(CART_ROWS_JS) or []) if r["cart_id"] in ids]
+        gone = len(ids) - len(left)
+        head = (f"удалено строк: {gone}" if not left
+                else f"⚠️ удалено строк: {gone} из {len(ids)}, остались: {', '.join(left)}")
+        return head + "\n" + _cart_text(tab)
     finally:
         tab.close()
 
@@ -435,7 +444,7 @@ def _row_qty(r):
 
 def _hits(rows, key):
     """The cart lines of a cart_id or of an item id (all its variants)."""
-    return [r for r in rows if r["cart_id"] == key or re.search(rf"item/(?:\d+_)?{key}\b", r["link"])]
+    return [r for r in (rows or []) if r["cart_id"] == key or re.search(rf"item/(?:\d+_)?{key}\b", r["link"])]
 
 
 def set_cart_quantity(cart_id_or_item_id, quantity):

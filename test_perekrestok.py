@@ -140,12 +140,18 @@ class SearchTests(unittest.TestCase):
                                "url": f"{SITE}/cat/search?search=%D0%BA%D0%B5%D1%84%D0%B8%D1%80"})
 
     def test_tag_the_site_filters_by(self):
-        got, calls = run(pk.search, site({"items": ITEMS[:1]}, filtered={"productCount": 7}), "кефир", tag="ЛАКТОЗ", limit=5)
+        got, calls = run(pk.search, site({"items": ITEMS[:1]}, filtered={"productCount": 7}), "кефир", tag="БЕЗ ЛАКТОЗЫ", limit=5)
         flt = {"textQuery": "кефир", "features": [{"key": "osobennosti", "value": "bez-laktozy"}]}
         self.assertEqual(calls[1:], [
             ("post", "/catalog/product/feed", {"page": 1, "perPage": 12, "filter": flt, "withBestProductReviews": False}),
             ("post", "/catalog/search/form", {"filter": flt, "disableBubbleUp": True, "sortByAlpha": True})])
         self.assertEqual((got["items"], got["total"], got["note"]), (LISTED[:1], 7, ""))
+
+    def test_a_shorter_tag_is_not_matched_inside_a_site_filter(self):
+        got, calls = run(pk.search, site({"items": ITEMS[:-1]}), "кефир", tag="сахар")
+        self.assertEqual(calls[1:], [("post", "/catalog/product/feed", {
+            "page": 1, "perPage": 30, "filter": {"textQuery": "кефир сахар"}, "withBestProductReviews": False})])
+        self.assertEqual(got["note"], "фильтра «сахар» у Перекрёстка для этого запроса нет — искал «кефир сахар» текстом")
 
     def test_tag_without_a_filter_is_searched_as_text(self):
         got, calls = run(pk.search, site({"items": ITEMS, "paginator": {"nextPageExists": True}}, form=None), "кефир", tag="фермерский",
@@ -432,15 +438,27 @@ class AddToCartTests(unittest.TestCase):
         self.assertEqual(got, "в корзине Перекрёстка: Кефир 2,5%, 930г — 2 шт × 109.99 ₽ = 219.98 ₽\nдо минимального заказа ещё 300 ₽")
 
     def test_quantity_is_one_to_thirty_calls(self):
-        for quantity, presses in ((0, 1), (-1, 1), ("3", 3), (31, 30)):
+        for quantity, presses in (("3", 3), (31, 30)):
             with self.subTest(quantity):
                 self.assertEqual(run(pk.add_to_cart, Basket().answers(), "2093082", quantity)[1], [PRODUCT] + [PLUS] * presses)
 
+    def test_quantity_below_one_is_refused_without_a_tab(self):
+        for quantity in (0, -1):
+            with self.subTest(quantity), patch.object(pk, "_tab") as tab:
+                self.assertEqual(pk.add_to_cart("2093082", quantity), "quantity — сколько штук положить в корзину, от 1")
+            tab.assert_not_called()
+
     def test_refused(self):
-        for answer, said in (({"__error": 400}, "400"), (None, "None")):
+        for answer, said in (({"__error": 400}, "400"), (None, pk.NO_ANSWER)):
             with self.subTest(said):
                 got, calls = run(pk.add_to_cart, Basket(plus={1: answer}).answers(), "2093082", 3)
                 self.assertEqual((got, calls), (f"Перекрёсток не положил Кефир 2,5%, 930г: {said}", [PRODUCT, PLUS]))
+
+    def test_417_is_explained(self):
+        got, calls = run(pk.add_to_cart, Basket(plus={1: {"__error": 417}}).answers(), "2093082", 3)
+        self.assertIn("сайт отказал", got)
+        self.assertIn("grocery_set_cart_quantity", got)
+        self.assertEqual(calls, [PRODUCT, PLUS])
 
     def test_refused_halfway(self):
         got, calls = run(pk.add_to_cart, Basket(plus={3: {"__error": 400}}).answers(), "2093082", 5)

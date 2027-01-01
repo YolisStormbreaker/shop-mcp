@@ -177,6 +177,41 @@ LOWER = page({"webPriceDecreasedFullView-1": {"lines": [
     {"textRs": [{"type": "text", "content": "Средняя за месяц"}, {"type": "text", "content": "188 ₽"}]}]}})
 
 
+class ShortLinkTests(unittest.TestCase):
+    SHORT = "https://ozon.ru/t/ykfaYxM"
+    PRODUCT = f"https://www.ozon.ru/product/kabel-{SKU}/?at=abc"
+
+    def test_short_link_is_resolved_in_the_browser_tab(self):
+        resolve_tab, work_tab = MagicMock(), MagicMock()
+        resolve_tab.js.return_value = self.PRODUCT
+        with patch.object(ozon, "_tab", side_effect=[resolve_tab, work_tab]), \
+                patch.object(ozon, "_page", return_value=page()) as get:
+            out = ozon.reviews(self.SHORT)
+        self.assertTrue(out.startswith(f"Ozon · sku {SKU}:"))
+        resolve_tab.goto.assert_called_once_with(self.SHORT, "ozon", wait_js="document.readyState === 'complete'")
+        resolve_tab.js.assert_called_once_with("location.href")
+        resolve_tab.close.assert_called_once_with()
+        work_tab.close.assert_called_once_with()
+        self.assertEqual(get.call_args.args[0], work_tab)
+
+    def test_normal_link_needs_no_resolution_tab(self):
+        tab = MagicMock()
+        with patch.object(ozon, "_tab", return_value=tab) as tab_fn, patch.object(ozon, "_page", return_value=page()):
+            out = ozon.reviews(f"https://www.ozon.ru/product/kabel-{SKU}/")
+        self.assertTrue(out.startswith(f"Ozon · sku {SKU}:"))
+        tab_fn.assert_called_once_with()
+        tab.goto.assert_not_called()
+        tab.close.assert_called_once_with()
+
+    def test_unresolved_short_link_says_so(self):
+        tab = MagicMock()
+        tab.js.return_value = self.SHORT
+        with patch.object(ozon, "_tab", return_value=tab), \
+                self.assertRaisesRegex(ValueError, "короткая ссылка не привела на карточку"):
+            ozon.reviews(self.SHORT)
+        tab.close.assert_called_once_with()
+
+
 class ItemTests(unittest.TestCase):
     def item(self, pages, dates=None, sku_or_url=SKU, **kw):
         tab = MagicMock()

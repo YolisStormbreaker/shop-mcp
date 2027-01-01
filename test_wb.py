@@ -192,6 +192,13 @@ class ItemTests(WbTest):
     def test_empty_price_history(self):
         self.assertNotIn("история цены", self.item(A, SELLER, history=[]))
 
+    def test_seller_answer_as_a_list(self):
+        # live 2026-12-07: the supplier request answered with a list, and wb_item failed with AttributeError
+        self.assertIn("продавец: Продавец 1, рейтинг 4.7, продаж 1500, на WB с 2019",
+                      self.item(A, [{"valuation": 1}, {**SELLER, "supplierName": "Продавец 1"}]).splitlines())
+        self.assertIn("продавец: Продавец 1, рейтинг 4.7, продаж 1500, на WB с 2019", self.item(A, [SELLER]).splitlines())
+        self.assertIn("продавец: Продавец 1, рейтинг 4.1", self.item(A, []).splitlines())
+
     def test_no_product_in_the_answer(self):
         self.captured({"detail": {"products": [{"id": 999}]}})
         self.assertEqual(wb.item("101"), wb.BLOCKED)
@@ -359,11 +366,11 @@ class CartViewTests(CartTests):
         self.assertClosed()
 
     def test_logged_out_session_says_so_not_bot_check(self):
-        # live 2026-10-29: a logged-out page shows «Войти» and syncs no cart, so nothing arrives
+        # live 2026-10-29: a logged-out page shows «Войти» and syncs no cart, so nothing arrives;
+        # the answer is the text to act on, as in the other stores (an MCP protocol error was useless there)
         self.answers({}, {})
         self.logged_in = False
-        with self.assertRaisesRegex(RuntimeError, "не выполнен вход в Wildberries"):
-            wb.cart()
+        self.assertEqual(wb.cart(), wb.LOGGED_OUT)
         self.assertClosed()
 
     def test_line_without_size_name(self):
@@ -426,6 +433,12 @@ class AddToCartTests(CartTests):
     def test_cart_not_answered(self):
         got, opened = self.add(detail(101, P1), [{}], "101")
         self.assertEqual(got, wb.BLOCKED)
+        self.assertEqual(self.sent(), opened + [VIEW])
+
+    def test_logged_out_session_says_so(self):
+        self.logged_in = False
+        got, opened = self.add(detail(101, P1), [{}], "101")
+        self.assertEqual(got, wb.LOGGED_OUT)
         self.assertEqual(self.sent(), opened + [VIEW])
 
     def test_sync_refused_or_unanswered(self):
@@ -509,6 +522,11 @@ class RemoveFromCartTests(CartTests):
         self.assertEqual(self.remove("101", {}), wb.BLOCKED)
         self.assertEqual(self.page_scripts(), [])
 
+    def test_logged_out_session_says_so(self):
+        self.logged_in = False
+        self.assertEqual(self.remove("101", {}), wb.LOGGED_OUT)
+        self.assertEqual(self.page_scripts(), [])
+
     def test_cart_not_answered_after(self):
         self.assertEqual(self.remove("101", view(L1), {}), wb.BLOCKED)
         self.assertEqual(self.page_scripts(), [drop(555, 2)])
@@ -567,6 +585,10 @@ class SetCartQuantityTests(CartTests):
         self.assertEqual(wb.set_cart_quantity("101", -1), "quantity — сколько штук оставить в строке, от 0 (0 убирает строку)")
         self.assertEqual(wb.set_cart_quantity("abc", 1), "нужен артикул WB, chrt из wb_cart или ссылка на товар")
         self.tab_for.assert_not_called()
+
+    def test_logged_out_session_says_so(self):
+        self.logged_in = False
+        self.assertEqual(self.set("101", 1, {}), wb.LOGGED_OUT)
 
 
 class HelperTests(unittest.TestCase):

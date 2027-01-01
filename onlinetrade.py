@@ -8,6 +8,7 @@ its link, which we use) and an inner id on its buttons. Links like /basket.html?
 ever go to addresses we build ourselves.
 """
 import html
+import json
 import math
 import re
 import urllib.parse
@@ -84,7 +85,7 @@ def _photos(urls):
 def _load(tab, url):
     """goto url and wait for the new document: the reused tab still shows the previous page of the site."""
     old = tab.js("performance.timeOrigin")
-    tab.goto(url, "onlinetrade", wait_js=f"performance.timeOrigin !== {old} && document.readyState === 'complete'")
+    tab.goto(url, "onlinetrade", wait_js=f"performance.timeOrigin !== {json.dumps(old)} && document.readyState === 'complete'")
 
 
 def _read(url, js):

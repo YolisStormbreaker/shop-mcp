@@ -124,7 +124,8 @@ def _diet(cats):
 
 
 def _sections(cats, tag):
-    return [c for c in cats if _norm(tag) in _norm(c.get("name"))] if tag else []
+    key = _norm(tag)
+    return [c for c in cats if key and _norm(c.get("name")) == key] if key else []
 
 
 def _in_sections(tab, hit, tag, query):
@@ -306,6 +307,8 @@ def _cart_row(pid, x):
 
 
 def add_to_cart(id_or_url, quantity=1):
+    if int(quantity) < 1:
+        return "quantity — сколько штук положить в корзину, от 1"
     tab = _tab()
     if tab is None:
         return BLOCKED
@@ -314,7 +317,7 @@ def add_to_cart(id_or_url, quantity=1):
         if not pid:
             return f"Самокат: товар {id_or_url} не найден на витрине для адреса пользователя"
         start = _qty(tab, pid)
-        n = _set(tab, pid, start + max(1, min(int(quantity), 30)))
+        n = _set(tab, pid, start + min(int(quantity), 30))
     finally:
         tab.close()
     if n <= start:

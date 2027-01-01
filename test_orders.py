@@ -240,6 +240,15 @@ class OzonOrdersTests(CacheInTempDir):
         self.assertEqual(c["ozon:live"], {"at": NOW, "years": [2026, 2025, 2024], "active": [[A1, "В пути"]]})
         self.assertIn("просмотрено заказов 6", out)
 
+    def test_null_fields_in_an_order_page(self):
+        # the composer JSON carries null where a field is empty: the product without a price, attributes or name
+        bare = {"title": {"name": {"text": "Товар без цены"}}, "price": None, "attributes": None}
+        nameless = {"title": {"name": None}, "price": {"price": None}, "attributes": []}
+        pages = {**OZON, "/my/orderdetails/?order=" + F25: details(("ООО Ромашка", [bare, nameless]), total=None)}
+        out, _ = self.ozon_orders(pages=pages, query="товар без цены")
+        self.assertEqual(out.splitlines()[2:], [f"{F25}\tОтменён (2025)\t\tТовар без цены\t\t\t",
+                                                f"{F25}\tОтменён (2025)\t\t\t\t\t"])
+
     def test_narrow_no_break_spaces_in_prices_become_plain(self):
         pages = {**OZON, "/my/orderdetails/?order=" + A1: details(("ООО Ромашка", [product(
             "Кабель USB-C 1 м", "kabel-usb-c-100001", attributes=("Цвет: чёрный", "Длина: 1 м"),
@@ -346,6 +355,14 @@ class AliOrdersTests(CacheInTempDir):
                                                       more=True)}
         out, _, _ = self.ali_orders(lists=lists, query="паяльник")
         self.assertEqual(out.splitlines()[2:], [ALI_ROWS[0]])
+
+    def test_null_fields_in_an_order_list(self):
+        # totalPrice, statusInfo, tag and products come back null for an order the site has not filled in
+        orders_page = {"orderId": B1, "totalPrice": None, "products": None, "statusInfo": None, "tag": None}
+        lists = {**ALI_LISTS, ("active", 1): ali_page(orders_page)}
+        out, _, _ = self.ali_orders(lists=lists, query="паяльник")
+        self.assertEqual(out.splitlines()[2:], [f"{B1}\t1 октября 2026\t\tПаяльник T12\tEU\t1 000 ₽\t"
+                                                "https://aliexpress.ru/item/1005001.html"])
 
     def test_orders_cached_before_dates_were_kept_apart(self):
         self.seed({"ali:live": {"at": NOW - 60, "active": []},

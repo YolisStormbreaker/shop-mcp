@@ -52,7 +52,8 @@ def _put(updates):
 
 
 def _match(order, alts):
-    return textsearch.match(" ".join(p["title"] + " " + p.get("variant", "") for p in order["products"]), alts)
+    return textsearch.match(" ".join((p.get("title") or "") + " " + (p.get("variant") or "")
+                                     for p in order["products"]), alts)
 
 
 def _stale(o, active):
@@ -84,7 +85,7 @@ def _format(site, rows, scanned, capped, query):
     lines = [head, "заказ\tдата / статус\tсумма\tтовар\tвариант\tцена\tссылка"]
     for o in rows:
         for p in o["products"]:
-            lines.append(f"{o['id']}\t{o['when']}\t{o['total']}\t{p['title'][:110]}\t{p.get('variant', '')[:50]}"
+            lines.append(f"{o['id']}\t{o['when']}\t{o['total']}\t{(p.get('title') or '')[:110]}\t{(p.get('variant') or '')[:50]}"
                          f"\t{p.get('price', '')}\t{p.get('url', '')}")
     return "\n".join(lines) if rows else head + "\n(ничего)"
 
@@ -95,7 +96,7 @@ def _ozon_pages(tab, url):
     for _ in range(200):
         page = ozon._page(tab, url)
         yield [x for w in ozon._widgets(page, "orderList")
-               for x in map(_ozon_tile, w.get("ordersV2", [])) if x[0]]
+               for x in map(_ozon_tile, w.get("ordersV2") or []) if x[0]]
         # page 1 names its next page in a paginator widget (next to one for recommendations);
         # every later page names it at the top level of the response
         nxt = [w.get("nextPage") for w in ozon._widgets(page, "paginator")
@@ -110,17 +111,18 @@ def _ozon_years(tab):
     page = ozon._page(tab, "/my/orderlist?selectedTab=archive")
     years = []
     for f in ozon._widgets(page, "orderFilters"):
-        for b in f.get("tagButtons", []):
-            if re.fullmatch(r"\d{4}", b.get("text", "")):
+        for b in f.get("tagButtons") or []:
+            if re.fullmatch(r"\d{4}", str(b.get("text") or "")):
                 years.append(int(b["text"]))
     return sorted(set(years), reverse=True)
 
 
 def _ozon_tile(t):
-    link = (t.get("leftBlock", {}).get("textIcon", {}).get("common", {}).get("action", {}).get("link", "")
-            or json.dumps(t))
+    """(order id, status) of one tile of the order list; the composer JSON has null in place of empty blocks."""
+    icon = (t.get("leftBlock") or {}).get("textIcon") or {}
+    link = ((icon.get("common") or {}).get("action") or {}).get("link") or json.dumps(t)
     m = re.search(r"order=([\d-]+)", link)
-    status = t.get("leftBlock", {}).get("textIcon", {}).get("text", {}).get("text", "")
+    status = (icon.get("text") or {}).get("text") or ""
     return (m.group(1) if m else None), status
 
 
@@ -151,26 +153,33 @@ def _ozon_lists(tab, cache, year=None):
     return lists
 
 
+def _ozon_prices(p):
+    """The price entries of a product tile: a list under the price widget, absent, null or of another shape."""
+    widget = p.get("price") if isinstance(p.get("price"), dict) else {}
+    entries = widget.get("price") if isinstance(widget.get("price"), list) else []
+    return [x for x in entries if isinstance(x, dict) and x.get("textStyle", "PRICE") == "PRICE"]
+
+
 def _ozon_details(tab, oid):
     d = ozon._page(tab, "/my/orderdetails/?order=" + oid)
     products = []
     for sw in ozon._widgets(d, "shipmentWidget"):
-        for it in sw.get("items", []):
-            for s in it.get("sellers", []):
-                for p in s.get("products", []):
-                    t = p.get("title", {})
-                    link = t.get("common", {}).get("action", {}).get("link", "").split("?")[0]
+        for it in sw.get("items") or []:
+            for s in it.get("sellers") or []:
+                for p in s.get("products") or []:
+                    t = p.get("title") or {}
+                    link = (((t.get("common") or {}).get("action") or {}).get("link") or "").split("?")[0]
                     products.append({
-                        "title": t.get("name", {}).get("text", ""),
-                        "variant": "; ".join(a.get("text", "") for a in p.get("attributes", [])),
-                        "price": " ".join(x.get("text", "") for x in p.get("price", {}).get("price", [])
-                                          if x.get("textStyle", "PRICE") == "PRICE").replace("\u202f", " "),
+                        "title": (t.get("name") or {}).get("text") or "",
+                        "variant": "; ".join(a.get("text") or "" for a in p.get("attributes") or []),
+                        "price": " ".join(x.get("text") or "" for x in _ozon_prices(p)).replace("\u202f", " "),
                         "url": ("https://www.ozon.ru" + link) if link else "",
-                        "seller": s.get("name", {}).get("text", ""),
+                        "seller": (s.get("name") or {}).get("text") or "",
                     })
     total = ""
     for w in ozon._widgets(d, "orderDoneTotal") + ozon._widgets(d, "orderTotal"):
-        total = w.get("total", {}).get("right", {}).get("price", {}).get("text", "") or total
+        price = (w.get("total") or {}).get("right") or {}
+        total = ((price.get("price") or {}).get("text") or "") or total
     return products, total.replace("\u202f", " ")     # digit groups; escapes, since literal ones were once lost
 
 
@@ -246,9 +255,9 @@ def _ali_pages(tab, tab_type):
         r = ali._fetch(tab, ALI_LIST, {"tabType": tab_type, "page": page, "pageSize": 20}) or {}
         data = r.get("data") or {}
         yield [(od["orderId"],
-                (od.get("statusInfo") or {}).get("title") or (od.get("tag") or {}).get("title", ""),
-                od.get("totalPrice", "").replace("\xa0", " "),     # digit groups, as in _ozon_details
-                [p.get("itemId") for p in od.get("products") or []])
+                (od.get("statusInfo") or {}).get("title") or (od.get("tag") or {}).get("title") or "",
+                (od.get("totalPrice") or "").replace("\xa0", " "),     # digit groups, as in _ozon_details
+                [(p or {}).get("itemId") for p in od.get("products") or []])
                for group in data.get("items") or [] for od in group.get("orders") or [] if od.get("orderId")]
         if not data.get("hasMore"):
             return

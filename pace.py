@@ -71,7 +71,7 @@ POLICY = {
 GROUPS = {"perekrestok": "servicepipe", "5ka": "servicepipe", "samokat": "servicepipe",
           "ym": "yandex", "lavka": "yandex"}
 SITE_HOSTS = sorted((
-    ("ozon.ru", "ozon"), ("wildberries.ru", "wb"), ("aliexpress.ru", "ali"), ("avito.ru", "avito"),
+    ("ozon.ru", "ozon"), ("wildberries.ru", "wb"), ("aliexpress.ru", "ali"), ("ali.click", "ali"), ("avito.ru", "avito"),
     ("market.yandex.ru", "ym"), ("lavka.yandex.ru", "lavka"), ("lamoda.ru", "lamoda"), ("goldapple.ru", "goldapple"),
     ("lenta.com", "lenta"), ("samokat.ru", "samokat"), ("perekrestok.ru", "perekrestok"), ("5ka.ru", "5ka"),
     ("vkusvill.ru", "vkusvill"), ("eldorado.ru", "eldorado"), ("mvideo.ru", "mvideo"), ("dns-shop.ru", "dns"),

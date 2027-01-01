@@ -209,6 +209,7 @@ class BlockTests(PaceTest):
 
     def test_site_of_and_check_site(self):
         self.assertEqual(pace.site_of("https://www.ozon.ru/product/1"), "ozon")
+        self.assertEqual(pace.site_of("https://ali.click/11i1w18"), "ali")
         self.assertEqual(pace.site_of("https://5d.5ka.ru/api"), "5ka")
         self.assertIsNone(pace.site_of("https://shop.test/"))
         pace.check_site("https://www.ozon.ru/", "ozon")

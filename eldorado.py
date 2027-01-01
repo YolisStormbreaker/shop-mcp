@@ -74,8 +74,8 @@ def item(url_or_id, full=False):
         return f"нужен артикул или ссылка на товар Эльдорадо: {HOME}/products/<артикул>"
     url = f"{HOME}/products/{pid}"
     d = _load(url, "ui/pages/ProductPage/ProductPage", ITEM_PICK)
-    if not d:
-        log.warning("eldorado item %s: no loader data", url)
+    if not d or not (d.get("product") or {}).get("name"):     # no loader data, or it holds no product
+        log.warning("eldorado item %s: no product on the page", url)
         return BLOCKED
     return _card(d, pid, url, full)
 

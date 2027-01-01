@@ -69,6 +69,17 @@ class LoggedTests(unittest.TestCase):
                 self.tool("итого\n" + text)()
                 self.assertEqual(self.log.log.call_args.args[0], 30)
 
+    def test_a_stopped_site_line_is_a_warning(self):
+        self.tool("заказы\nOzon\t0/30\t0/300\t0/1800\t⏸ проверка на бота до 21:00 (ещё 6 ч 0 мин): капча")()
+        self.assertEqual(self.log.log.call_args.args[0], 30)
+
+    def test_the_shop_limits_legend_is_not_a_warning(self):
+        # shop_limits names the ⏸ icon in its header line; that is no stopped site
+        legend = ("запросы к магазинам за 1 / 10 / 60 мин и их пределы (общие для всех процессов); ⏸ — остановлены\n"
+                  "Ozon\t0/30\t0/300\t0/1800\t")
+        self.tool(legend)()
+        self.assertEqual(self.log.log.call_args.args[0], 20)
+
     def test_a_refusal_of_the_shared_budget_is_the_answer_not_a_failure(self):
         # the agent gets the explanation (why, until when, what to do) as the tool's text, the log one warning line
         out = self.tool(server.pace.Refused("⏸ Ozon: предел запросов — 30 за 1 мин. Следующий не раньше 15:01:00"))("чай")
@@ -204,6 +215,16 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(server.shop_status(), "Chrome: не запущен\nuv: нет")
         run.assert_called_once_with([str(Path(server.__file__).parent / "shop-chrome"), "status"],
                                     capture_output=True, text=True, timeout=30)
+
+    def test_shop_status_says_why_shop_chrome_could_not_be_run(self):
+        cases = ((FileNotFoundError(2, "No such file or directory"), "No such file or directory"),
+                 (PermissionError(13, "Permission denied"), "Permission denied"),
+                 (subprocess.TimeoutExpired(["shop-chrome", "status"], 30), "timed out after 30 seconds"))
+        for error, why in cases:
+            with self.subTest(why), patch("subprocess.run", side_effect=error):
+                out = server.shop_status()
+            self.assertTrue(out.startswith("⚠️ shop-chrome status не выполнился: "), out)
+            self.assertIn(why, out)
 
     def test_shop_images_passes_the_links_and_returns_the_pictures(self):
         answer = ["картинок: 1 из 1", object()]

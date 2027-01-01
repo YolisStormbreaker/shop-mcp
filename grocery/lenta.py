@@ -130,7 +130,8 @@ def _tagged(tab, query, tag, sort, limit, offset):
 
 
 def _diet(tag):
-    return next((v for k, v in DIET.items() if tag.lower() in k), None) if tag else None
+    key = (tag or "").strip().lower()
+    return next((v for k, v in DIET.items() if k.lower() == key), None) if key else None
 
 
 def _checkboxes(d):
@@ -138,7 +139,9 @@ def _checkboxes(d):
 
 
 def _facet(d, tag):
-    return next(((f, v) for f in _checkboxes(d) for v in f.get("values") or [] if tag.lower() in str(v.get("value", "")).lower()), None)
+    key = (tag or "").strip().lower()
+    return next(((f, v) for f in _checkboxes(d) for v in f.get("values") or []
+                 if str(v.get("value", "")).strip().lower() == key), None)
 
 
 def _found(d, note, query, page, limit):
@@ -250,7 +253,11 @@ def _reviews_line(c):
 
 
 def reviews(id_or_url, sort="useful", with_media=False, page=1, limit=5):
-    """The first five reviews come with the card; the site pages them by five."""
+    """The first five reviews come with the card; the site pages them by five: no sorting, photos or paging."""
+    asked = [w for w, on in (("sort", sort != "useful"), ("with_media", bool(with_media)), ("page", page != 1)) if on]
+    if asked:
+        return (f"Лента отдаёт с карточкой только 5 последних отзывов: {', '.join(asked)} не поддерживаются "
+                "(sort — только useful, with_media и page — нет); вызови grocery_reviews без них")
     p = product(id_or_url)
     if isinstance(p, str):
         return p
@@ -326,6 +333,8 @@ def cart():
 
 
 def add_to_cart(id_or_url, quantity=1):
+    if int(quantity) < 1:
+        return "quantity — сколько штук положить в корзину, от 1"
     pid = _id(id_or_url)
     tab = _tab()
     try:

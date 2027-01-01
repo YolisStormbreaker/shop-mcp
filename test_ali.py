@@ -223,6 +223,43 @@ def pdp(body=BODY, title="PD 60 Вт USB C кабель", price="88 ₽", props=
     return tab
 
 
+class ShortLinkTests(unittest.TestCase):
+    SHORT = "https://ali.click/11i1w18"
+    PRODUCT = f"https://aliexpress.ru/item/{ITEM}.html?sku_id=12000035460442808"
+
+    def test_short_link_is_resolved_in_the_browser_tab(self):
+        resolve_tab, work_tab = MagicMock(), MagicMock()
+        resolve_tab.js.return_value = self.PRODUCT
+        with patch.object(ali, "_tab", side_effect=[resolve_tab, work_tab]), \
+                patch.object(ali, "_fetch", return_value=feedback([])), \
+                patch.object(ali, "_product_data", return_value={"data": {}}), patch.object(ali.time, "sleep"):
+            out = ali.reviews(self.SHORT)
+        self.assertTrue(out.startswith(f"AliExpress · товар {ITEM}:"))
+        resolve_tab.goto.assert_called_once_with(self.SHORT, "ali", wait_js="document.readyState === 'complete'")
+        resolve_tab.js.assert_called_once_with("location.href")
+        resolve_tab.close.assert_called_once_with()
+        work_tab.close.assert_called_once_with()
+
+    def test_normal_link_needs_no_resolution_tab(self):
+        tab = MagicMock()
+        with patch.object(ali, "_tab", return_value=tab) as tab_fn, \
+                patch.object(ali, "_fetch", return_value=feedback([])), \
+                patch.object(ali, "_product_data", return_value={"data": {}}), patch.object(ali.time, "sleep"):
+            out = ali.reviews(f"https://aliexpress.ru/item/{ITEM}.html")
+        self.assertTrue(out.startswith(f"AliExpress · товар {ITEM}:"))
+        tab_fn.assert_called_once_with()
+        tab.goto.assert_not_called()
+        tab.close.assert_called_once_with()
+
+    def test_unresolved_short_link_says_so(self):
+        tab = MagicMock()
+        tab.js.return_value = self.SHORT
+        with patch.object(ali, "_tab", return_value=tab), \
+                self.assertRaisesRegex(ValueError, "короткая ссылка не привела на товар"):
+            ali.reviews(self.SHORT)
+        tab.close.assert_called_once_with()
+
+
 class ItemTests(unittest.TestCase):
     def item(self, tab, data, id_or_url=ITEM, **kw):
         with patch.object(ali, "_tab", return_value=tab), patch.object(ali, "_fetch", return_value=data) as fetch, \
@@ -547,6 +584,19 @@ class RemoveFromCartTests(unittest.TestCase):
         out, tab, fetch = self.remove("2001", TWO_VARIANTS + OTHERS, TWO_VARIANTS[1:] + OTHERS)
         fetch.assert_called_once_with(tab, DELETE, self.deleted(["2001"], ["2002", "2003"]))
         self.assertEqual(out.splitlines()[0], "удалено строк: 1")
+
+    def test_site_kept_the_line(self):
+        # the delete answer is not trusted: the cart is read again, as the other stores do
+        out, tab, fetch = self.remove("2001", TWO_VARIANTS + OTHERS, TWO_VARIANTS + OTHERS)
+        fetch.assert_called_once_with(tab, DELETE, self.deleted(["2001"], ["2002", "2003"]))
+        self.assertEqual(tab.goto.call_args_list, [call(*CART_URL, **CART_READY)] * 2)
+        self.assertEqual(out.splitlines()[0], "⚠️ удалено строк: 0 из 1, остались: 2001")
+        self.assertEqual(out.splitlines()[1:3], CART_HEAD.splitlines())
+        self.assertIn(f"2001\t✓\t{ITEM}\t1\t88 ₽\tКабель черный\t", out.splitlines())
+
+    def test_site_removed_only_one_of_two_lines(self):
+        out, _, _ = self.remove(ITEM, TWO_VARIANTS + OTHERS, TWO_VARIANTS[1:] + OTHERS)
+        self.assertEqual(out.splitlines()[0], "⚠️ удалено строк: 1 из 2, остались: 2002")
 
     def test_item_id_from_a_prefixed_link(self):
         _, tab, fetch = self.remove("1005008606048009", TWO_VARIANTS + OTHERS, TWO_VARIANTS + OTHERS[1:])

@@ -137,7 +137,7 @@ class GoldAppleItemTests(unittest.TestCase):
         description = "Описание: Лёгкий кушон\nПрименение: " + APPLY.strip()
         self.assertEqual(got, "Brand A Кушон (тональный кушон)\n" + CARD_URL + "\nартикул: 19000163536\n"
                               "варианты: 7.5 г 02, Beige — 2150 ₽ (было 3070, −30%), артикул 19000163535; "
-                              "7.5 г 0.5, Porcelain — 2150 ₽, нет в наличии, артикул 19000163536; 19000163537 — None ₽, артикул 19000163537\n"
+                              "7.5 г 0.5, Porcelain — 2150 ₽, нет в наличии, артикул 19000163536; 19000163537 — — ₽, артикул 19000163537\n"
                               "доставка: экспресс-доставка — сегодня за 3 часа, 99 ₽; "
                               "самовывоз из магазина — 2026-10-30, бесплатно (при заказе от 1000 ₽ — бесплатно); курьер — \n"
                               "фото (shop_images): " + " ".join(f"https://cdn-01.goldapple.ru/p/p/36/{i}/fullhd.webp" for i in range(10)) + "\n"
@@ -309,6 +309,12 @@ class GoldAppleCartTests(unittest.TestCase):
         got, _, _, ga_tab = self.call(goldapple.add_to_cart, "кушон")
         self.assertEqual(got, "нужен артикул варианта (из goldapple_item) или ссылка на товар")
         ga_tab.assert_not_called()
+
+    def test_add_quantity_must_be_at_least_one(self):
+        for q in (0, -2, "0"):
+            got, sent, _, ga_tab = self.call(goldapple.add_to_cart, "19000163536", q)
+            self.assertEqual((got, sent), ("quantity: целое число от 1", []))
+            ga_tab.assert_not_called()
 
     def test_remove(self):
         got, sent, tab, _ = self.call(goldapple.remove_from_cart, " /19000163536-cushion ", answers=[GA_CART, {}, SHAMPOO_CART])

@@ -1,6 +1,7 @@
 """ВкусВилл: the catalog API's JSON and the site's pages -> search results, the product card, reviews; the cart and
 favorites, with the buttons add_to_cart, remove_from_cart and set_cart_quantity would press on fake site pages and the
 request favorite would send.  No requests to shops.  Run: .venv/bin/python -B -m unittest -v test_vkusvill"""
+import io
 import json
 import re
 import unittest
@@ -225,8 +226,8 @@ def answer(data=None, error=None, sse=False):
     return r
 
 
-def http(code, headers=None):
-    return urllib.error.HTTPError(vkusvill.MCP, code, "error", headers or {}, None)
+def http(code, headers=None, body=None):
+    return urllib.error.HTTPError(vkusvill.MCP, code, "error", headers or {}, io.BytesIO(body) if body is not None else None)
 
 
 class VkusvillApiTests(unittest.TestCase):
@@ -263,8 +264,17 @@ class VkusvillApiTests(unittest.TestCase):
         sleep.assert_not_called()
 
     def test_server_error(self):
-        got, urlopen, sleep = self.call(http(500))
+        with patch.object(vkusvill, "log") as log:
+            got, urlopen, sleep = self.call(http(500))
         self.assertEqual((got, urlopen.call_count), ("ВкусВилл API: HTTP 500", 1))
+        log.warning.assert_called_once_with("vkusvill MCP %s: HTTP %s %s", "vkusvill_product_details", 500, "")
+        sleep.assert_not_called()
+
+    def test_an_error_body_explains_the_400_without_retrying(self):
+        with patch.object(vkusvill, "log") as log:
+            got, urlopen, sleep = self.call(http(400, body=b'{"error": "bad arguments"}'))
+        self.assertEqual((got, urlopen.call_count), ('ВкусВилл API: HTTP 400: {"error": "bad arguments"}', 1))
+        log.warning.assert_called_once_with("vkusvill MCP %s: HTTP %s %s", "vkusvill_product_details", 400, '{"error": "bad arguments"}')
         sleep.assert_not_called()
 
 
@@ -359,10 +369,16 @@ class VkusvillAddToCartTests(unittest.TestCase):
         self.assertEqual((got, clicks), (f"в корзине ВкусВилла: {NAME} — 3", ["+"]))
 
     def test_quantity_is_one_to_thirty(self):
-        for quantity, presses in ((0, 1), (-3, 1), ("2", 2), (99, 30)):
+        for quantity, presses in ((1, 1), ("2", 2), (99, 30)):
             with self.subTest(quantity):
                 got, clicks, _, _ = change(vkusvill.add_to_cart, Site(), "158", quantity)
                 self.assertEqual((len(clicks), got), (presses, f"в корзине ВкусВилла: {NAME} — {presses}"))
+
+    def test_quantity_below_one_is_refused_without_a_tab(self):
+        for quantity in (0, -3):
+            with self.subTest(quantity), patch.object(vkusvill, "_tab") as tab:
+                self.assertEqual(vkusvill.add_to_cart("158", quantity), "quantity — сколько штук положить в корзину, от 1")
+            tab.assert_not_called()
 
     def test_add_button_the_site_ignores(self):
         got, clicks, _, sleeps = change(vkusvill.add_to_cart, Site(ignored=["add"]), "158", 2)

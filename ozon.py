@@ -10,7 +10,7 @@ import urllib.parse
 
 import pace
 import textsearch
-from cdp import site_tab
+from cdp import resolve_short, site_tab
 from shoplog import dump, log
 
 SORTS = ("score", "new", "price", "price_desc", "rating", "discount")
@@ -148,7 +148,7 @@ def _seller(tab, page):
 
 
 def item(sku_or_url, full=False):
-    sku = _sku(sku_or_url)
+    sku = resolve_short(sku_or_url, "ozon", SHORT_LINK, _sku, SHORT_ERROR, _tab)
     tab = _tab()
     try:
         page = _page(tab, f"/product/{sku}/")
@@ -235,7 +235,7 @@ def reviews(sku_or_url, sort="useful", with_media=False, page=1, this_variant=Fa
     from `page` through the pages' own nextPage links (upstream, 2026-10-22) and keeps the matches."""
     if sort not in REVIEW_SORTS:
         return f"sort: одно из {', '.join(REVIEW_SORTS)} (сортировки по дате на Ozon нет: useful — «новые и полезные»)"
-    sku = _sku(sku_or_url)
+    sku = resolve_short(sku_or_url, "ozon", SHORT_LINK, _sku, SHORT_ERROR, _tab)
     base = f"/product/{sku}/reviews/?sort={REVIEW_SORTS[sort]}&reviewsVariantMode={1 if this_variant else 2}"
     alts = textsearch.alts(query)
     tab = _tab()
@@ -290,6 +290,10 @@ def _rows(batch, products, with_media, alts):
     return rows
 
 
+SHORT_LINK = re.compile(r"^https?://(?:www\.)?ozon\.ru/t/[^/?#]+")
+SHORT_ERROR = "короткая ссылка не привела на карточку: {url!r}"
+
+
 def _sku(sku_or_url):
     s = str(sku_or_url).strip()
     if s.isdigit():
@@ -301,7 +305,7 @@ def _sku(sku_or_url):
 
 
 def add_to_cart(sku_or_url, quantity=1):
-    sku = _sku(sku_or_url)
+    sku = resolve_short(sku_or_url, "ozon", SHORT_LINK, _sku, SHORT_ERROR, _tab)
     tab = _tab()
     try:
         had = (_quantity_control(_page(tab, "/cart"), sku) or {}).get("current") or 0  # addToCart sets the count, not adds to it
@@ -334,7 +338,8 @@ def _cart_text(page):
             price = next((t for t in _texts(p.get("priceColumn", [])) if "₽" in t), "")
             qty = it.get("controls", {}).get("quantity", {}).get("current", "")
             sku = _cart_sku(it)
-            rows.append(f"{sku}\t{qty}\t{re.sub(r'\s', ' ', price)}\t{title[:110]}\t{group[0] if group else ''}")
+            shown = re.sub(r"\s", " ", price)      # the price is read outside the f-string: a backslash in it is illegal on 3.11
+            rows.append(f"{sku}\t{qty}\t{shown}\t{title[:110]}\t{group[0] if group else ''}")
     total = next(iter(_widgets(page, "total")), {}).get("summary", {})
     foot = total.get("footer", {})
     head = total.get("header", {}).get("info", "")
@@ -351,7 +356,7 @@ def cart():
 
 
 def remove_from_cart(sku_or_url):
-    sku = str(_sku(sku_or_url))
+    sku = str(resolve_short(sku_or_url, "ozon", SHORT_LINK, _sku, SHORT_ERROR, _tab))
     body = {"name": "deleteItems", "params": json.dumps({"items": [sku]})}
     tab = _tab()
     try:
@@ -366,7 +371,7 @@ def set_cart_quantity(sku_or_url, quantity):
         return "quantity — сколько штук оставить в строке, от 0 (0 убирает строку)"
     if not int(quantity):
         return remove_from_cart(sku_or_url)
-    sku = _sku(sku_or_url)
+    sku = resolve_short(sku_or_url, "ozon", SHORT_LINK, _sku, SHORT_ERROR, _tab)
     tab = _tab()
     try:
         page = _page(tab, "/cart")

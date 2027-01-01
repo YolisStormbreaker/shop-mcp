@@ -205,6 +205,16 @@ class TechnoparkReviewsTests(unittest.TestCase):
         self.assertEqual(self.reviews([LISTING], [LISTING], page=3)[1].call_args.kwargs["js"], technopark._reviews_js("useful", 3))
         tab.close.assert_called_once()
 
+    def test_a_requested_page_or_sort_that_gave_nothing_is_not_a_bot_check(self):
+        for kw in ({"page": 2}, {"sort": "new"}):
+            with self.subTest(kw):
+                got, _, tab, log = self.reviews([{"events": {}}], [{"events": {}}], **kw)
+                self.assertEqual(got, technopark.NO_OTHER_PAGE)
+                self.assertEqual(log.warning.call_args.args,
+                                 ("technopark reviews %s: no answer to page %s, sort %s", REVIEWS_URL,
+                                  kw.get("page", 1), kw.get("sort", "useful")))
+                tab.close.assert_called_once()
+
     def test_the_page_did_not_give_another_page(self):
         got, _, tab, log = self.reviews([LISTING], [{"events": {}}], page=2)
         self.assertEqual(got, technopark.NO_OTHER_PAGE)

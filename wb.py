@@ -164,7 +164,7 @@ def item(id_or_url, full=False):
         log.warning("wb item %s: no detail response, got %s", nm, list(d))
         return BLOCKED
     card, hist = (_card(nm, base), _history(base)) if base else ({}, "")
-    return "\n".join([_head(p), f"https://www.wildberries.ru/catalog/{nm}/detail.aspx", *_stock(p), _seller(p, d.get("seller") or {}),
+    return "\n".join([_head(p), f"https://www.wildberries.ru/catalog/{nm}/detail.aspx", *_stock(p), _seller(p, d.get("seller")),
                       *_cdn(base, p, hist), "отзывы: wb_reviews", *_about(card, full)])
 
 
@@ -195,6 +195,11 @@ def _stock(p):
 
 
 def _seller(p, seller):
+    """The supplier's JSON is a dict, or a list of them (live 2026-12-07: a list crashed the item);
+    from a list take this product's supplier by name, else the first one."""
+    entries = [x for x in (seller if isinstance(seller, list) else [seller]) if isinstance(x, dict)]
+    name = str(p.get("supplier") or "")
+    seller = next((x for x in entries if name and name in (x.get("supplierName"), x.get("name"))), entries[0] if entries else {})
     s = f"продавец: {p.get('supplier', '')}, рейтинг {seller.get('valuation') or p.get('supplierRating') or '—'}"
     if seller.get("saleItemQuantity"):
         s += f", продаж {seller['saleItemQuantity']}"
@@ -310,7 +315,7 @@ def _once(fn):
 
 
 def _cart(tab, ops=None):
-    """Cart items as the server has them, after sending ops first; None if WB answered nothing.
+    """(cart items, None) as the server has them after sending ops first; (None, the answer why not) if WB answered nothing.
 
     WB keeps the cart in the browser and syncs operations (op_type 1 add, 3 remove) to its server
     with a signed request. Our operations ride in the body of the page's own sync on load; a second
@@ -320,13 +325,13 @@ def _cart(tab, ops=None):
         return _failed(tab)
     ts0 = _once(lambda u: re.sub(r"([?&])ts=\d+", r"\g<1>ts=0", u))
     d = capture(tab, "wb", CART, {"cart": ["basket/data_v2"]}, rewrite=(SYNC, ts0)).get("cart")
-    return _failed(tab) if d is None else _basket_items(d)
+    return _failed(tab) if d is None else (_basket_items(d), None)
 
 
 def _failed(tab):
-    """None (the caller says BLOCKED), unless the page shows the session is logged out: it then syncs no cart."""
-    if tab.js(LOGGED_OUT_JS):
-        raise RuntimeError(LOGGED_OUT)
+    """(None, BLOCKED), or (None, LOGGED_OUT) when the page shows the session is logged out: it then syncs no cart.
+    The logged-out answer is plain text like the other stores (live 2026-10-29: raising it was an MCP protocol error)."""
+    return None, (LOGGED_OUT if tab.js(LOGGED_OUT_JS) else BLOCKED)
 
 
 def _synced(tab, ops):
@@ -357,10 +362,10 @@ def _cart_text(items):
 def cart():
     tab = tab_for("wildberries.ru")
     try:
-        items = _cart(tab)
+        items, why = _cart(tab)
     finally:
         tab.close()
-    return BLOCKED if items is None else _cart_text(items)
+    return why or _cart_text(items)
 
 
 def add_to_cart(id_or_url, size=None, quantity=1):
@@ -383,14 +388,14 @@ def add_to_cart(id_or_url, size=None, quantity=1):
 
 def _put(tab, nm, chrt, p, quantity):
     """quantity more pieces of size chrt of product p: a new line by an add operation, or more on its line."""
-    items = _cart(tab)
+    items, why = _cart(tab)
     if items is None:
-        return BLOCKED
+        return why
     line = next((i for i in items if i.get("id") == chrt), None)
     if line:
         return _set(tab, items, line, line["quantity"] + quantity)
-    items = _cart(tab, [_add_op(nm, chrt, quantity)])
-    return BLOCKED if items is None else _added_text(items, chrt, p, quantity)
+    items, why = _cart(tab, [_add_op(nm, chrt, quantity)])
+    return why or _added_text(items, chrt, p, quantity)
 
 
 def _added_text(items, chrt, p, quantity):
@@ -453,9 +458,9 @@ def set_cart_quantity(id_or_url_or_chrt, quantity):
         return "quantity — сколько штук оставить в строке, от 0 (0 убирает строку)"
     tab = tab_for("wildberries.ru")
     try:
-        items = _cart(tab)
+        items, why = _cart(tab)
         if items is None:
-            return BLOCKED
+            return why
         it, why = _line(items, key)
         return why or _set(tab, items, it, int(quantity))
     finally:
@@ -468,9 +473,9 @@ def _set(tab, items, it, want):
     if to != it.get("quantity"):
         if not tab.js(f"{QUEUE_JS}({json.dumps(_op(it, to))})"):
             return f"⚠️ не нашёл корзину Wildberries в браузере, ничего не {'изменил' if want else 'удалил'}"
-        items = _cart(tab)  # the page syncs the queued change on this load
+        items, why = _cart(tab)  # the page syncs the queued change on this load
         if items is None:
-            return BLOCKED
+            return why
     return _changed(it, want, items)
 
 

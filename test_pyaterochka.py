@@ -105,7 +105,7 @@ class SearchTests(unittest.TestCase):
     def test_tag_lists_the_site_section_filtered_by_the_query_words(self):
         got, urls = self.search({"&offset=0": {"products": [listed(1, "Кефир безлактозный 1%", "90"), listed(2, "Молоко безлактозное", "80")]},
                                  "&offset=12": {"products": []}, "&offset=24": {"products": [listed(3, "Биокефирный продукт", "70")]}},
-                                query="Кефиры", tag="лактоз", sort="price")
+                                query="Кефиры", tag="Без лактозы, халяль", sort="price")
         base = f"{API}/v2/stores/S1/categories/73C2/products?mode=delivery&include_restrict=true&order_by=price_asc&limit=12"
         self.assertEqual(urls, [TREE_URL, base + "&offset=0", base + "&offset=12"])
         self.assertEqual(got, {"items": [row(1, "Кефир безлактозный 1%", 90.0)], "total": None, "facets": FACETS,
@@ -113,15 +113,22 @@ class SearchTests(unittest.TestCase):
                                "url": "https://5ka.ru/search/?text=" + quote("Кефиры")})
 
     def test_tag_alone_in_the_default_store(self):
-        got, urls = self.search({"&offset=36": {"products": [listed(7, "Тофу", "120")]}}, query="", tag="ВЕГАН", page=2,
+        got, urls = self.search({"&offset=36": {"products": [listed(7, "Тофу", "120")]}}, query="", tag="ВЕГАН, БЕЗ ГЛЮТЕНА", page=2,
                                 state={"store": "35XY", "address": "Уточните адрес доставки"})
         base = f"{API}/v2/stores/35XY/categories/73C3/products?mode=delivery&include_restrict=true&order_by=popularity&limit=12"
         self.assertEqual(urls[1:], [base + "&offset=36", base + "&offset=48"])
         self.assertEqual(got, {"items": [row(7, "Тофу", 120.0)], "total": None, "facets": FACETS,
                                "note": DEFAULT + "\nраздел сайта «Веган, без глютена»", "url": "https://5ka.ru/search/?text="})
 
+    def test_a_partial_tag_is_searched_as_text(self):
+        for tag in ("сахар", "лактоз"):
+            with self.subTest(tag):
+                got, urls = self.search({"&offset=0": {"products": [listed(101, "Кефир", "90")]}}, tag=tag)
+                self.assertEqual(urls[-1], f"{API}/v3/stores/S1/search?mode=delivery&include_restrict=true&q={quote('кефир ' + tag)}&limit=12&offset=0")
+                self.assertEqual(got["note"], f"тега «{tag}» среди разделов сайта нет — искал «кефир {tag}» текстом")
+
     def test_tag_section_the_site_did_not_answer_is_a_block_not_an_empty_shelf(self):
-        self.assertEqual(self.search({}, query="кефир", tag="лактоз")[0], pyaterochka.BLOCKED)
+        self.assertEqual(self.search({}, query="кефир", tag="Без лактозы, халяль")[0], pyaterochka.BLOCKED)
 
     def test_site_sections_are_read_once_per_store(self):
         self.search({"&offset=0": {"products": []}})
@@ -383,10 +390,16 @@ class AddToCartTests(unittest.TestCase):
         self.assertEqual((got, clicks), (ADDED.format(2), [ADD, PLUS, PLUS]))
 
     def test_quantity_is_one_to_thirty(self):
-        for quantity, presses in ((0, 1), (-2, 1), ("4", 4), (99, 30)):
+        for quantity, presses in ((1, 1), ("4", 4), (99, 30)):
             with self.subTest(quantity):
                 got, clicks, _ = change(pyaterochka.add_to_cart, Shop(), "97001", quantity)
                 self.assertEqual((len(clicks), got), (presses, ADDED.format(presses)))
+
+    def test_quantity_below_one_is_refused_without_a_tab(self):
+        for quantity in (0, -2):
+            with self.subTest(quantity), patch.object(pyaterochka, "_tab") as tab:
+                self.assertEqual(pyaterochka.add_to_cart("97001", quantity), "quantity — сколько штук положить в корзину, от 1")
+            tab.assert_not_called()
 
     def test_no_add_button(self):
         got, clicks, gotos = change(pyaterochka.add_to_cart, Shop(absent=[ADD]), "97001", 2)

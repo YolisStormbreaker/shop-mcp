@@ -124,16 +124,18 @@ def search(query, tag=None, sort="popular", page=1, limit=30):
 
 def _how(query, tag):
     """(where Лавка keeps the tag, the query, the note); a tag it does not have is searched as text."""
-    how = next((v for k, v in TAGS.items() if tag.lower() in k), None) if tag else None
+    key = (tag or "").strip().lower()
+    how = next((v for k, v in TAGS.items() if k.lower() == key), None) if key else None
     if tag and not how:
         return None, f"{query} {tag}".strip(), f"тега «{tag}» у Лавки нет — искал «{query} {tag}» текстом"
     return how, query, ""
 
 
 def _found(tab, query, how, limit):
-    """Both depots' hits, or a fact's list when there is no query; None when the site did not answer."""
-    if how and how[0] == "fact" and not query:
-        d = _post(tab, "v1/products/list/by-attribute", {"attribute": {"type": "fact", "value": how[1]}, "limit": max(limit, 20)})
+    """Both depots' hits, or the site's own attribute list of a tag or fact when there is no query; None when the site
+    did not answer."""
+    if how and how[0] in ("fact", "tag") and not query:
+        d = _post(tab, "v1/products/list/by-attribute", {"attribute": {"type": how[0], "value": how[1]}, "limit": max(limit, 20)})
         return None if d is None else [_listed(p, "regular") for p in d.get("products") or []]
     items = _search_depot(tab, query, "regular", limit)
     if items is not None:
@@ -291,6 +293,8 @@ def _clicks(tab, sels):
 
 
 def add_to_cart(id_or_url, quantity=1):
+    if int(quantity) < 1:
+        return "quantity — сколько штук положить в корзину, от 1"
     pid, depot = _pid(id_or_url)
     tab = _tab()
     try:
