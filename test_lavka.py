@@ -39,6 +39,11 @@ def product(answer, info, id_or_url="a1b2"):
 
 
 class LavkaProductTests(unittest.TestCase):
+    def test_post_uses_the_pages_current_csrf_header_and_token(self):
+        self.assertIn("authProxyCsrfToken", lavka.POST_JS)
+        self.assertIn("'X-Csrf-Token': csrf", lavka.POST_JS)
+        self.assertNotIn("X-Csrf-Token-Bff", lavka.POST_JS)
+
     def test_full_card(self):
         got, post = product(FULL, INFO)
         self.assertEqual(post.call_args.args[1:], ("v1/product", {"productId": "a1b2", "needCatalogPaths": True, "enableUnavailable": True},
