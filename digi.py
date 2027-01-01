@@ -51,7 +51,10 @@ def search_url(home, query, price_min, price_max, sort):
 
 
 def _rub(s):
-    return str(int(float(s))) if s and float(s) else ""        # "14090.0" -> "14090"; no price is "0.0"
+    try:
+        return str(int(float(s))) if s and float(s) else ""    # "14090.0" -> "14090"; no price is "0.0"
+    except (TypeError, ValueError):
+        return ""                                              # a price the index words instead of numbers
 
 
 def _table(shop, d, query, url, limit):

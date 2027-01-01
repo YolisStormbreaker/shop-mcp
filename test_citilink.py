@@ -145,7 +145,7 @@ class CitilinkItemTests(unittest.TestCase):
     def test_bare_card_by_its_code(self):
         got, capture, _, _ = self.item({"id": "M200", "name": "Кабель", "slug": "kabel", "price": {"old": ""}}, url=" M200 ")
         self.assertEqual(capture.call_args.args[2], "https://www.citilink.ru/product/M200/")
-        self.assertEqual(got, "Кабель\nhttps://www.citilink.ru/product/kabel-M200/\nкод товара: M200\nцена: None ₽\n"
+        self.assertEqual(got, "Кабель\nhttps://www.citilink.ru/product/kabel-M200/\nкод товара: M200\nцена: — ₽\n"
                               "наличие: нет в наличии\nрейтинг —, отзывов 0\nотзывы: citilink_reviews\n\n")
 
     def test_relative_link(self):
@@ -180,11 +180,12 @@ class CitilinkReviewsTests(unittest.TestCase):
     def reviews(self, answers, id_or_url="100", **kw):
         tab = MagicMock()
         with patch.object(citilink, "tab_for", return_value=tab), \
-                patch.object(citilink, "capture", return_value={f"g{i}": a for i, a in enumerate(answers)}) as capture:
-            return citilink.reviews(id_or_url, **kw), capture, tab
+                patch.object(citilink, "capture", return_value={f"g{i}": a for i, a in enumerate(answers)}) as capture, \
+                patch.object(citilink, "log") as log:
+            return citilink.reviews(id_or_url, **kw), capture, tab, log
 
     def test_page_with_reviews(self):
-        got, capture, tab = self.reviews([SUMMARY, {"data": {"notification": None}}, LISTING])
+        got, capture, tab, _ = self.reviews([SUMMARY, {"data": {"notification": None}}, LISTING])
         self.assertEqual(got, "Ситилинк · товар 100: рейтинг 4.8, отзывов 6 · 5★ 83% 4★ 17%\n"
                               "страница 1 из 2 (по 5), сортировка useful; фото в отзывах сайт не отдаёт\n" + REVIEWS_HEAD +
                               "2026-05-04\t5\t3\tПокупатель К.\t+ удобные | − громкость | Звук норм\tОтзыв из открытых источников\t\n"
@@ -193,8 +194,8 @@ class CitilinkReviewsTests(unittest.TestCase):
         tab.close.assert_called_once()
 
     def test_sort_and_page_go_into_the_url(self):
-        got, capture, _ = self.reviews([LISTING], "https://www.citilink.ru/product/naushniki-a1-100/otzyvy/?page=1",
-                                       sort="low", page=2, limit=1)
+        got, capture, _, _ = self.reviews([LISTING], "https://www.citilink.ru/product/naushniki-a1-100/otzyvy/?page=1",
+                                          sort="low", page=2, limit=1)
         self.assertEqual(capture.call_args.args[2], "https://www.citilink.ru/product/naushniki-a1-100/otzyvy/?sort=WORST&page=2")
         self.assertEqual(got.splitlines()[:2], ["Ситилинк · товар 100: рейтинг —, отзывов 6",
                                                 "страница 2 из 2 (по 5), сортировка low; фото в отзывах сайт не отдаёт"])
@@ -213,8 +214,10 @@ class CitilinkReviewsTests(unittest.TestCase):
         self.assertEqual(self.reviews([own_only])[0].splitlines()[0], "Ситилинк · товар 100: рейтинг —, отзывов 3")
 
     def test_blocked(self):
-        got, _, tab = self.reviews([{"data": {"product": {"opinions": None}}}])
+        got, _, tab, log = self.reviews([{"data": {"product": {"opinions": None}}}])
         self.assertEqual(got, citilink.BLOCKED)
+        self.assertEqual(log.warning.call_args.args,
+                         ("citilink reviews %s: no opinions answer", "https://www.citilink.ru/product/100/otzyvy/"))
         tab.close.assert_called_once()
 
     def test_bad_arguments(self):

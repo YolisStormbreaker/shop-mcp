@@ -160,19 +160,24 @@ class SamokatSearchTests(unittest.TestCase):
         self.assertEqual(calls, [
             ("categoriesList", "SC"),
             ("categoryByIdOrSlug", {"categoryIdOrSlug": "bez-laktozy", "filters": {}, "limit": 100}),
-            ("categoryByIdOrSlug", {"categoryIdOrSlug": "c2", "filters": {}, "limit": 100}),
-            ("productsByIds", {"showcaseId": "SC", "productIds": ["p1", "p2", "p4", "p3", "p5", "p6"]})])
-        self.assertEqual(got, {"items": [MILK, CHEESE], "total": 2, "note": "разделы Самоката « БЕЗ ЛАКТОЗЫ» (2), названия со словами «молоко»",
+            ("productsByIds", {"showcaseId": "SC", "productIds": ["p1", "p2", "p4", "p3", "p5"]})])
+        self.assertEqual(got, {"items": [MILK, CHEESE], "total": 2, "note": "разделы Самоката « БЕЗ ЛАКТОЗЫ» (1), названия со словами «молоко»",
                                "facets": DIET, "url": "https://samokat.ru/search?value=молоко"})
 
+    def test_a_shorter_tag_is_not_matched_inside_a_section_name(self):
+        found = [{"type": "PRODUCT", "id": "p9", "slug": "kefir-1", "name": "Кефир 1%", "price": 9900}]
+        got, calls = search({"categoriesList": CATS, "searchProducts": found}, "кефир", tag="сахар")
+        self.assertEqual(calls, [("categoriesList", "SC"), ("searchProducts", {"query": "кефир сахар", "showcaseId": "SC"})])
+        self.assertEqual(got["note"], "раздела «сахар» у Самоката нет — искал «кефир сахар» текстом")
+
     def test_tag_without_a_query_takes_every_product_and_matches_yo(self):
-        got, calls = search({"categoriesList": CATS, "categoryByIdOrSlug": SECTIONS, "productsByIds": PRODUCTS}, "", tag="мед")
+        got, calls = search({"categoriesList": CATS, "categoryByIdOrSlug": SECTIONS, "productsByIds": PRODUCTS}, "", tag="мед и сахар")
         self.assertEqual(calls[1:], [("categoryByIdOrSlug", {"categoryIdOrSlug": "med", "filters": {}, "limit": 100})])
-        self.assertEqual(got, {"items": [], "total": 0, "note": "разделы Самоката «мед» (1)", "facets": DIET,
+        self.assertEqual(got, {"items": [], "total": 0, "note": "разделы Самоката «мед и сахар» (1)", "facets": DIET,
                                "url": "https://samokat.ru/search?value="})
 
     def test_tag_reads_at_most_eight_sections(self):
-        cats = [{"id": f"x{i}", "name": f"Без лактозы {i}"} for i in range(9)]
+        cats = [{"id": f"x{i}", "name": "без лактозы"} for i in range(9)]
         got, calls = search({"categoriesList": cats, "categoryByIdOrSlug": {f"x{i}": {} for i in range(9)}}, "сыр", tag="без лактозы")
         self.assertEqual([c[0] for c in calls], ["categoriesList"] + ["categoryByIdOrSlug"] * 8)
         self.assertEqual((got["items"], got["note"]), ([], "разделы Самоката «без лактозы» (9), названия со словами «сыр»"))
@@ -186,9 +191,10 @@ class SamokatSearchTests(unittest.TestCase):
         self.assertEqual(got, samokat.BLOCKED)
 
     def test_tag_search_lists_what_the_sections_that_answered_hold(self):
-        got, calls = search({"categoriesList": CATS, "categoryByIdOrSlug": {"c2": SECTIONS["c2"]}, "productsByIds": PRODUCTS},
+        cats = [{"id": "c1", "slug": "bez-laktozy", "name": "Без лактозы"}, {"id": "c2", "name": "Без лактозы"}]
+        got, calls = search({"categoriesList": cats, "categoryByIdOrSlug": {"bez-laktozy": SECTIONS["bez-laktozy"]}, "productsByIds": PRODUCTS},
                             "молоко", tag="без лактозы")
-        self.assertEqual(calls[-1], ("productsByIds", {"showcaseId": "SC", "productIds": ["p4", "p6"]}))
+        self.assertEqual(calls[-1], ("productsByIds", {"showcaseId": "SC", "productIds": ["p1", "p2", "p4", "p3", "p5"]}))
         self.assertEqual(got["items"], [MILK, CHEESE])
 
     def test_tag_the_site_lacks_goes_into_the_text_search(self):
@@ -223,7 +229,7 @@ class SamokatSearchTests(unittest.TestCase):
     def test_sorted_tag_search_notes_both(self):
         got, _ = search({"categoriesList": CATS, "categoryByIdOrSlug": SECTIONS, "productsByIds": PRODUCTS}, "сыр", tag="без лактозы",
                         sort="price_desc")
-        self.assertEqual(got["note"], "разделы Самоката «без лактозы» (2), названия со словами «сыр»\n"
+        self.assertEqual(got["note"], "разделы Самоката «без лактозы» (1), названия со словами «сыр»\n"
                                       "Самокат не сортирует: отсортированы полученные товары")
 
     def test_text_search_without_an_answer_is_a_bot_check(self):
@@ -358,10 +364,16 @@ class SamokatAddToCartTests(unittest.TestCase):
         self.assertEqual(got, f"в корзине Самоката: {UUID} — 2 шт")
 
     def test_quantity_is_one_to_thirty(self):
-        for quantity, sent in ((0, 1), (-1, 1), ("3", 3), (99, 30)):
+        for quantity, sent in ((1, 1), ("3", 3), (99, 30)):
             with self.subTest(quantity):
                 got, sent_, _ = change(samokat.add_to_cart, Cart(), UUID, quantity)
                 self.assertEqual((sent_, got), ([(UUID, sent)], f"в корзине Самоката: {UUID} — {sent} шт"))
+
+    def test_quantity_below_one_is_refused_without_a_tab(self):
+        for quantity in (0, -1):
+            with self.subTest(quantity), patch.object(samokat, "_tab") as tab:
+                self.assertEqual(samokat.add_to_cart(UUID, quantity), "quantity — сколько штук положить в корзину, от 1")
+            tab.assert_not_called()
 
     def test_unknown_product(self):
         got, sent, calls = change(samokat.add_to_cart, Cart(card=None), "nope")

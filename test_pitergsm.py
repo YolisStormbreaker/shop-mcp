@@ -92,6 +92,11 @@ class PitergsmSearchTests(unittest.TestCase):
 
     def test_rub(self):
         self.assertEqual([digi._rub(x) for x in ("21990.0", "0.0", None, "", 1234567)], ["21990", "", "", "", "1234567"])
+        self.assertEqual([digi._rub(x) for x in ("—", "по запросу", "abc")], ["", "", ""])
+
+    def test_a_non_numeric_price_is_no_price(self):
+        got = self.search({"totalHits": 1, "products": [{**PODS, "price": "по запросу"}]})[0]
+        self.assertEqual(got.splitlines()[-1], "1\t120001\t\t\tНаушники Z Pro\t\t/catalog/audio/naushniki/z-pro/120001/")
 
 
 DESCRIPTION = "Знакомьтесь: Z Pro\n Шумоподавление. " + "Долго. " * 500

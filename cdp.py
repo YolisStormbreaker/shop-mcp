@@ -80,7 +80,20 @@ class Tab:
                 return msg.get("result", {})
 
     def js(self, expr: str, timeout: float = 60):
-        """Evaluate JS (may return a Promise) and return the JSON value."""
+        """Evaluate JS (may return a Promise) and return the JSON value.
+
+        A tab that starts navigating as the script is sent answers "Inspected target navigated or closed"
+        (2026-11-28 dns_item, and a risk in every module's first js() after tab_for). The new document takes
+        the call a moment later, so it is tried once more; a real error is raised as it comes."""
+        try:
+            return self._js(expr, timeout)
+        except RuntimeError as e:
+            if "navigated or closed" not in str(e):
+                raise
+            time.sleep(0.5)
+            return self._js(expr, timeout)
+
+    def _js(self, expr: str, timeout: float = 60):
         r = self.call("Runtime.evaluate", timeout=timeout, expression=expr,
                       awaitPromise=True, returnByValue=True)
         if "exceptionDetails" in r:
@@ -167,6 +180,23 @@ class Tab:
                 pass  # page is swapping documents mid-navigation
             time.sleep(0.7)
         # fall through: caller extracts whatever is there and reports emptiness
+
+
+def resolve_short(value, site: str, short_re, parse, error: str, open_tab):
+    """Parse a site id/link; a short link is followed once in the logged-in tab (goto takes the pace slot)
+    before parsing the final address. Non-short values never open a tab; an unresolved link raises ValueError."""
+    s = str(value).strip()
+    if not short_re.match(s):
+        return parse(s)
+    tab = open_tab()
+    try:
+        tab.goto(s, site, wait_js="document.readyState === 'complete'")
+        final = str(tab.js("location.href") or "").strip()
+    finally:
+        tab.close()
+    if not final or short_re.match(final):
+        raise ValueError(error.format(url=s))
+    return parse(final)
 
 
 def tab_for(domain: str) -> Tab:

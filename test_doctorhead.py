@@ -57,6 +57,15 @@ class DrHeadSearchTests(unittest.TestCase):
     def test_limit(self):
         self.assertEqual(len(run(doctorhead.search, LIST, "наушники", limit=2)[0].splitlines()), 5)
 
+    def test_a_card_without_its_fields_is_still_a_row(self):
+        """CDP drops undefined values: a card with no .js-product-price or data-id arrives without those keys."""
+        got = run(doctorhead.search, {"count": "1", "cards": [{"name": "Без цены"}]}, "x")[0]
+        self.assertEqual(got.splitlines()[-1], "1\t\t\t\t\tБез цены\t\t\t\t")
+
+    def test_rating_of_a_strange_value_is_blank(self):
+        self.assertEqual([doctorhead._rating(x) for x in ("4.5", "4,5", "0.0", "", None, "—", "N/A", "нет")],
+                         ["4.5", "4,5", "", "", "", "", "", ""])
+
     def test_nothing_found(self):
         got = run(doctorhead.search, {"count": "0", "cards": []}, "абв", page=2)[0]
         self.assertEqual(got, "Dr.Head · 0 найдено · страница 2 (по 30) · https://doctorhead.ru/search/?q=%D0%B0%D0%B1%D0%B2&PAGEN_1=2\n"
@@ -139,6 +148,12 @@ class DrHeadItemTests(unittest.TestCase):
         self.assertIn("\nналичие: —\n", run(doctorhead.item, page, "x")[0])
         page["ld"] = {"name": "X", "offers": {"availability": "https://schema.org/Discontinued"}}
         self.assertIn("\nналичие: Discontinued\n", run(doctorhead.item, page, "x")[0])
+
+    def test_a_single_image_url_is_not_read_as_letters(self):
+        page = {"path": "/product/x/", "title": "X", "ld": {"name": "X", "image": "https://doctorhead.ru/upload/one.jpg"},
+                "code": "", "price": None, "old": "", "sale": "", "storesHead": "", "stores": [], "delivery": [], "crumbs": [],
+                "colors": [], "specs": [], "features": [], "description": ""}
+        self.assertIn("\nфото (shop_images): https://doctorhead.ru/upload/one.jpg\n", run(doctorhead.item, page, "x")[0])
 
     def test_wrong_id_takes_no_slot(self):
         with patch.object(doctorhead, "tab_for") as tab_for:

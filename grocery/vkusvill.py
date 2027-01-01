@@ -41,7 +41,9 @@ def _mcp(tool, args):
     except urllib.error.HTTPError as e:
         if e.code == 429:                            # 60 calls a minute: stop everyone instead of retrying into it
             raise pace.blocked("vkusvill", "throttle", f"HTTP 429 от API ВкусВилла (просит паузу {e.headers.get('X-RateLimit-Reset') or '?'} с)") from e
-        raise RuntimeError(f"ВкусВилл API: HTTP {e.code}") from e
+        body = _body(e)
+        log.warning("vkusvill MCP %s: HTTP %s %s", tool, e.code, body)
+        raise RuntimeError(f"ВкусВилл API: HTTP {e.code}" + (f": {body}" if body else "")) from e
     if raw.startswith("event:") or "\ndata:" in raw:    # an SSE answer: take its data line
         raw = next(l[5:] for l in raw.splitlines() if l.startswith("data:"))
     d = json.loads(raw)
@@ -49,6 +51,16 @@ def _mcp(tool, args):
     if not res.get("ok"):
         raise RuntimeError(f"ВкусВилл API: {res.get('error')}")
     return res["data"]
+
+
+def _body(e, limit=300):
+    """The start of an HTTPError's response body, whitespace-collapsed, for the message and the log."""
+    try:
+        raw = e.read()
+    except Exception:
+        return ""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw or "")
+    return " ".join(text.split())[:limit]
 
 
 def _clean(s):
@@ -363,6 +375,8 @@ def _press(tab, pid, els):
 
 
 def add_to_cart(id_or_url, quantity=1):
+    if int(quantity) < 1:
+        return "quantity — сколько штук положить в корзину, от 1"
     pid = _id(id_or_url)
     tab = _tab()
     try:

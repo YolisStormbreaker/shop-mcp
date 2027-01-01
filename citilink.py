@@ -182,7 +182,8 @@ def _price(price):
     old = _rub(price.get("old"))
     club = _rub(price.get("club"))
     pct = (price.get("discount") or {}).get("percent")
-    return (f"цена: {price.get('current')} ₽" + (f" (было {old}, −{pct}%)" if old else "")
+    current = price.get("current") or "—"
+    return (f"цена: {current} ₽" + (f" (было {old}, −{pct}%)" if old else "")
             + (f", клубная {club} ₽" if club else ""))
 
 

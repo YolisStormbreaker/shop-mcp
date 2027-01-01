@@ -146,7 +146,8 @@ def _variant(v, unit, colors):
     price = v.get("price") or {}
     actual, old = _rub(price, "actual"), _rub(price, "old")
     pct = (price.get("viewOptions") or {}).get("discountPercent")
-    return (f"{_label(v, unit, colors) or v.get('itemId')} — {actual} ₽" + (f" (было {old}, −{pct}%)" if old and old != actual else "")
+    return (f"{_label(v, unit, colors) or v.get('itemId')} — {'—' if actual is None else actual} ₽"
+            + (f" (было {old}, −{pct}%)" if old and old != actual else "")
             + ("" if v.get("inStock") else ", нет в наличии") + f", артикул {v.get('itemId')}")
 
 
@@ -288,6 +289,8 @@ def add_to_cart(id_or_url, quantity=1):
     sku = _sku(id_or_url)
     if not sku:
         return "нужен артикул варианта (из goldapple_item) или ссылка на товар"
+    if int(quantity) < 1:
+        return "quantity: целое число от 1"
     tab = _ga_tab()
     try:
         cid = _cart_id(tab)

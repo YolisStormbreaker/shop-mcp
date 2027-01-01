@@ -120,15 +120,19 @@ def _search_url(query, sort, page):
 
 
 def _search_row(n, c):
-    reviews = _rub(c["reviews"]) or ""        # the site writes no reviews as «0 отзывов»
-    cells = (n, _slug(c["href"]), c["id"], _rub(c["price"]), _rub(c["old"]), _text(c["name"]), _rating(c["rating"]),
-             reviews, _text(c["status"]), c["href"])
+    # CDP drops undefined values, so a card without .js-product-price or data-id arrives without those keys
+    reviews = _rub(c.get("reviews")) or ""        # the site writes no reviews as «0 отзывов»
+    cells = (n, _slug(c.get("href") or ""), c.get("id"), _rub(c.get("price")), _rub(c.get("old")), _text(c.get("name")),
+             _rating(c.get("rating")), reviews, _text(c.get("status")), c.get("href"))
     return "\t".join("" if x is None else str(x) for x in cells)
 
 
 def _rating(s):
     s = _text(s)
-    return s if s and float(s) else ""      # the site writes no rating as 0.0
+    try:
+        return s if s and float(s.replace(",", ".")) else ""      # the site writes no rating as 0.0
+    except ValueError:
+        return ""
 
 
 def _missing(r, url):
@@ -165,10 +169,12 @@ def _card(p, slug, full):
 
 def _about(p, ld):
     """The card's lines that it may lack: its section, colors, specs, photos."""
+    image = ld.get("image")         # schema.org allows one URL or a list
+    photos = [image] if isinstance(image, str) else image or []
     return (_line("раздел: ", " / ".join(c for c in p["crumbs"][1:] if c != ld.get("name")))     # [0] is «Главная»
             + _line("цвета: ", "; ".join(_color(c) for c in p["colors"]))
             + _line("характеристики: ", "; ".join(f"{_text(a)}: {_text(b)}" for a, b in p["specs"] if _text(b)))
-            + _line("фото (shop_images): ", " ".join((ld.get("image") or [])[:10])))
+            + _line("фото (shop_images): ", " ".join(photos[:10])))
 
 
 def _color(c):

@@ -183,10 +183,11 @@ def search(query, tag=None, sort="popular", page=1, limit=30):
 
 
 def _filter(facets, query, tag):
-    """The feed's filter and a note: the search's own facet whose title has tag in it, or else tag added to the text."""
+    """The feed's filter and a note: the search's own facet whose title is the tag (exact), or else tag added to the text."""
     if not tag:
         return {"textQuery": query}, ""
-    hit = next((v for t, v in facets.items() if tag.lower() in t.lower()), None)
+    key = tag.strip().lower()
+    hit = next((v for t, v in facets.items() if t.strip().lower() == key), None)
     if hit:
         return {"textQuery": query, "features": [{"key": hit[0], "value": hit[1]}]}, ""
     return {"textQuery": f"{query} {tag}"}, f"фильтра «{tag}» у Перекрёстка для этого запроса нет — искал «{query} {tag}» текстом"
@@ -366,11 +367,13 @@ def _line(b, plu):
 
 
 def add_to_cart(id_or_url, quantity=1):
+    if int(quantity) < 1:
+        return "quantity — сколько штук положить в корзину, от 1"
     plu = _plu(id_or_url)
     tab = _tab()
     try:
         _, title = _product_id(tab, plu)
-        n = max(1, min(int(quantity), 30))
+        n = min(int(quantity), 30)
         b, done, refused = _plus(tab, plu, n)
     finally:
         tab.close()
@@ -387,13 +390,25 @@ def _line_text(title, it, state):
             + (f"\n{state}" if state else ""))
 
 
+REFUSED = {417: "сайт отказал (417): товар, цена или лимит — попробуй grocery_set_cart_quantity"}
+NO_ANSWER = "сайт не ответил на «+»"
+
+
+def _plus_why(r):
+    """The «+» call's refusal as text; 417 is the site's «unprocessable» answer, None no answer at all."""
+    code = r.get("__error") if isinstance(r, dict) else r
+    if code is None:
+        return NO_ANSWER
+    return REFUSED.get(code, str(code)) if isinstance(code, int) else str(code)
+
+
 def _plus(tab, plu, n):
     """The site's own «+», one unit per call, n times or up to a refusal: (the last basket, calls that went through, the refusal)."""
     b = None
     for done in range(n):
         r = _call(tab, "put", f"/basket/plu{plu}/plus")
         if not isinstance(r, dict) or _failed(r):
-            return b, done, r.get("__error") if isinstance(r, dict) else r
+            return b, done, _plus_why(r)
         b = r
     return b, n, None
 

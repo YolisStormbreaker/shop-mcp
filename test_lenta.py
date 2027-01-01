@@ -121,11 +121,19 @@ class LentaSearchTests(unittest.TestCase):
         self.assertEqual(got["note"], "раздел Ленты «вегетарианское» + запрос «кефир»\nесть следующая страница: page=2")
 
     def test_tag_of_the_search_facets(self):
-        got, sent = self.search([FOUND, STRAWBERRY], "кефир", tag="клубн", page=2, limit=10)
+        got, sent = self.search([FOUND, STRAWBERRY], "кефир", tag="Клубника", page=2, limit=10)
         self.assertEqual(sent, [(KEFIR, body(limit=10, offset=10)),
                                 (KEFIR, body(mc=[{"key": "taste", "valueIds": [7]}], limit=10, offset=10))])
         self.assertEqual(got, {"items": [ITEM_ROW], "total": 2, "note": "фильтр Ленты «Вкус: Клубника»", "facets": list(lenta.DIET),
                                "url": "https://lenta.com" + KEFIR})
+
+    def test_a_shorter_tag_is_not_matched_inside_a_site_tag_or_facet(self):
+        sugar = {"total": 1, "items": [ITEM], "filters": {"multicheckbox": [
+            {"key": "sugar", "name": "Сахар", "values": [{"id": 9, "value": "без добавления сахара"}]}]}}
+        got, sent = self.search([sugar, STRAWBERRY], "кефир", tag="сахар")
+        self.assertEqual(sent[1], ("/search/%D0%BA%D0%B5%D1%84%D0%B8%D1%80%20%D1%81%D0%B0%D1%85%D0%B0%D1%80/", body("кефир сахар")))
+        self.assertEqual((got["items"], got["note"]),
+                         ([ITEM_ROW], "тега «сахар» у Ленты для этого запроса нет — искал «кефир сахар» текстом"))
 
     def test_facet_search_without_answer_keeps_the_first(self):
         got, _ = self.search([FOUND, None], "кефир", tag="Малина", limit=50)
@@ -207,9 +215,17 @@ class LentaReviewsTests(CardSite):
         return self.product(card, fn=lenta.reviews, **kw)
 
     def test_reviews_come_with_the_card(self):
-        self.assertEqual(self.reviews(CARD, sort="new", page=2), "Лента · Кефир 2,5%: рейтинг 4.9 (2846 оценок)\n"
+        self.assertEqual(self.reviews(CARD), "Лента · Кефир 2,5%: рейтинг 4.9 (2846 оценок)\n"
                          "Лента отдаёт с карточкой 5 последних отзывов; фото в отзывах у Ленты нет\n"
                          "отзывы (первые 2, ещё — grocery_reviews): 5★ Вкусный кефир | 3★ " + "х" * 200)
+
+    def test_unsupported_arguments_are_explained_not_ignored(self):
+        for kw, word in (({"sort": "new"}, "sort"), ({"page": 2}, "page"), ({"with_media": True}, "with_media")):
+            with self.subTest(kw):
+                got = self.reviews(CARD, **kw)
+                self.assertIn(word, got)
+                self.assertIn("не поддерживаются", got)
+                self.assertEqual(self.sent, [])
 
     def test_no_reviews(self):
         self.assertEqual(self.reviews(BARE), "Лента · Вода: рейтинг — (0 оценок)\n"
@@ -332,11 +348,17 @@ class LentaAddToCartTests(unittest.TestCase):
         self.assertEqual(shop.sent, [PAGE, ("+", MODIFY), PAGE])
 
     def test_quantity_is_one_to_thirty_presses(self):
-        for quantity, presses in ((0, 1), (-2, 1), ("2", 2), (100, 30)):
+        for quantity, presses in ((1, 1), ("2", 2), (100, 30)):
             with self.subTest(quantity):
                 shop = Shop()
                 shop.run(lenta.add_to_cart, "84812", quantity)
                 self.assertEqual(len(shop.sent), presses + 2)
+
+    def test_quantity_below_one_is_refused_without_a_tab(self):
+        for quantity in (0, -2):
+            with self.subTest(quantity), patch.object(lenta, "_tab") as tab:
+                self.assertEqual(lenta.add_to_cart("84812", quantity), "quantity — сколько штук положить в корзину, от 1")
+            tab.assert_not_called()
 
     def test_no_card(self):
         shop = Shop(card=False)

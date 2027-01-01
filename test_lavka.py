@@ -136,6 +136,22 @@ class LavkaSearchTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[2], search_body("кефир", 40))
         self.assertEqual(got, {"items": [K2, K1], "total": 2, "note": "тег Лавки «без лактозы»", "facets": list(lavka.TAGS), "url": URL})
 
+    def test_a_shorter_tag_is_not_matched_inside_a_site_tag(self):
+        got, post = search(DEPOTS, "кефир", tag="сахар")
+        self.assertEqual(post.call_args.args[2]["text"], "кефир сахар")
+        self.assertEqual(got["note"], "тега «сахар» у Лавки нет — искал «кефир сахар» текстом")
+
+    def test_tag_without_a_query_lists_by_attribute(self):
+        answers = {("v1/products/list/by-attribute", "regular"): {"products": [LACTOSE_FREE, KEFIR, VEGAN]}}
+        got, post = search(answers, "", tag="без лактозы", limit=5)
+        self.assertEqual(post.call_args.args[1:], ("v1/products/list/by-attribute",
+                                                   {"attribute": {"type": "tag", "value": "withoutLactose"}, "limit": 20}))
+        self.assertEqual([p["id"] for p in got["items"]], ["k2", "k1"])
+        self.assertEqual((got["note"], got["total"]), ("тег Лавки «без лактозы»", 2))
+
+    def test_tag_list_did_not_answer(self):
+        self.assertEqual(search({("v1/products/list/by-attribute", "regular"): None}, "", tag="без лактозы")[0], lavka.BLOCKED)
+
     def test_tags_match_whatever_case_the_site_writes_them_in(self):
         protein = {"id": "k6", "title": "Сыр протеиновый", "currentPrice": "150", "available": True, "productTags": ["HighProtein"]}
         got, _ = search({("search/v3/lavka", "regular"): {"cacheProducts": [protein, KEFIR]}, ("search/v3/lavka", "supermarket"): {}},
@@ -315,11 +331,17 @@ class LavkaAddToCartTests(unittest.TestCase):
                                      "https://lavka.yandex.ru/supermarket/good/kefir-1", sup, "+", sup])
 
     def test_quantity_is_one_to_thirty_clicks(self):
-        for quantity, clicks in ((0, 1), (-3, 1), ("2", 2), (100, 30)):
+        for quantity, clicks in ((1, 1), ("2", 2), (100, 30)):
             with self.subTest(quantity):
                 shop = Shop()
                 shop.run(lavka.add_to_cart, "a1b2", quantity)
                 self.assertEqual(len([x for x in shop.sent if x in ("В корзину", "+")]), clicks)
+
+    def test_quantity_below_one_is_refused_without_a_tab(self):
+        for quantity in (0, -3):
+            with self.subTest(quantity), patch.object(lavka, "_tab") as tab:
+                self.assertEqual(lavka.add_to_cart("a1b2", quantity), "quantity — сколько штук положить в корзину, от 1")
+            tab.assert_not_called()
 
     def test_page_by_id_when_the_product_has_no_link(self):
         shop = Shop(good=dict(GOOD, deepLink=None))

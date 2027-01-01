@@ -51,6 +51,14 @@ class SearchTests(unittest.TestCase):
     def test_limit(self):
         self.assertEqual(len(self.search({"listing": True, "count": "", "cards": [EARBUDS, CABLE]}, limit=1)[0].splitlines()), 4)
 
+    def test_an_origin_that_is_not_a_number_still_goes_into_the_condition(self):
+        for origin, js in ((None, "null"), ("abc", '"abc"')):
+            tab = tab_with({"listing": True, "cards": []}, origin=origin)
+            with patch.object(onlinetrade, "tab_for", return_value=tab):
+                onlinetrade.search("x")
+            self.assertEqual(tab.goto.call_args.kwargs["wait_js"],
+                             f"performance.timeOrigin !== {js} && document.readyState === 'complete'")
+
     def test_a_query_outside_cp1251_still_goes(self):
         self.assertEqual(self.search({"listing": True, "cards": []}, query="ёж 🦔")[1].goto.call_args.args[0],
                          "https://www.onlinetrade.ru/sitesearch.html?force_items=1&query=%B8%E6+%3F")

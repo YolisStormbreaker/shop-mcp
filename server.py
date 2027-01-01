@@ -13,6 +13,7 @@ Avito messenger: avito_send sends a message under the user's name.
 """
 import functools
 import importlib
+import re
 import sys
 import threading
 import time
@@ -185,6 +186,11 @@ STALE = ("⚠️ Сервер shop запущен со старой версие
          "у этого процесса нет. Перезапусти клиент (Claude Desktop — ⌘Q и снова открыть; Claude Code — новая сессия).\n")
 
 
+# A real stop (a refusal, or a site stopped after a bot check) says what follows the icon; shop_limits lists
+# what ⏸ means in its header — «⏸ — остановлены» — which is a legend, not a warning.
+STOPPED = re.compile(r"⏸(?!\s*—)")
+
+
 def logged(fn):
     """Log every tool call to logs/shop.log: arguments, time, first line of the answer or the error."""
     @functools.wraps(fn)
@@ -202,7 +208,7 @@ def logged(fn):
         if Path(__file__).stat().st_mtime != _STARTED:   # tools are registered once, at start: a newer server.py needs a new process
             out = STALE + out if isinstance(out, str) else [STALE + out[0], *out[1:]]   # shop_images: its text comes first
         text = out if isinstance(out, str) else "\n".join(x for x in out if isinstance(x, str))  # shop_images: text + pictures
-        warn = any(w in text for w in ("⚠️", "⏸", "блокировку", "проверка Авито"))
+        warn = any(w in text for w in ("⚠️", "блокировку", "проверка Авито")) or bool(STOPPED.search(text))
         log.log(30 if warn else 20, "%s ok in %.1f s, %d lines: %s",
                 call, time.time() - t, text.count("\n") + 1, text.split("\n", 1)[0][:150])
         return out
@@ -259,7 +265,7 @@ def ozon_search(query: str, price_min: int | None = None, price_max: int | None 
 @mcp.tool()
 @logged
 def ozon_item(sku_or_url: str, full: bool = False) -> str:
-    """Карточка товара Ozon по sku или ссылке: цена с картой и без, цена без скидки и скидка в %,
+    """Карточка товара Ozon по sku или ссылке (короткая ozon.ru/t/… открывается один раз во вкладке под pace): цена с картой и без, цена без скидки и скидка в %,
     цена за единицу, «стало дешевле» (сравнение со средней ценой прошлого месяца), наличие,
     когда привезут на адрес пользователя, рейтинг, продавец с юрлицом и адресом (строка «⚠️ из-за рубежа»,
     если продавец иностранный), ссылки на фото и на картинки из описания (смотреть — shop_images; на картинках
@@ -273,7 +279,7 @@ def ozon_item(sku_or_url: str, full: bool = False) -> str:
 @logged
 def ozon_reviews(sku_or_url: str, sort: str = "useful", with_media: bool = False,
                  page: int = 1, this_variant: bool = False, query: str | None = None) -> str:
-    """Отзывы Ozon о товаре (sku или ссылка): рейтинг и число отзывов по звёздам; по каждому дата, звёзды,
+    """Отзывы Ozon о товаре (sku или ссылка, включая короткую ozon.ru/t/…): рейтинг и число отзывов по звёздам; по каждому дата, звёзды,
     «полезно» +/−, вариант (цвет, размер…), имя, текст (+ достоинства | − недостатки | комментарий),
     ссылки на фото (смотреть — shop_images) и видео (mp4 и картинка-превью для shop_images).
     sort: useful («новые и полезные», по умолчанию), high, low; сортировки по дате Ozon не даёт.
@@ -336,7 +342,7 @@ def ali_search(query: str, price_min: int | None = None, price_max: int | None =
 @mcp.tool()
 @logged
 def ali_item(id_or_url: str, sku: str | None = None, list_variants: bool = True, full: bool = False) -> str:
-    """Товар AliExpress: цена, скидка в %, точные даты и цена доставки по способам, рейтинг, число отзывов
+    """Товар AliExpress по id или ссылке (короткая ali.click/… открывается один раз во вкладке под pace): цена, скидка в %, точные даты и цена доставки по способам, рейтинг, число отзывов
     и покупок, бренд, варианты — все комбинации свойств с sku, ценой и остатком (из API сайта),
     ссылки на фото и видео товара и на картинки из описания (смотреть — shop_images), характеристики,
     описание продавца (до 2500 символов; full=True — целиком). Отзывы — ali_reviews.
@@ -349,7 +355,7 @@ def ali_item(id_or_url: str, sku: str | None = None, list_variants: bool = True,
 @logged
 def ali_reviews(id_or_url: str, sort: str = "useful", with_media: bool = False, page: int = 1,
                 query: str | None = None) -> str:
-    """Отзывы AliExpress о товаре (id или ссылка): рейтинг и число отзывов; по каждому дата, звёзды,
+    """Отзывы AliExpress о товаре (id или ссылка, включая короткую ali.click/…): рейтинг и число отзывов; по каждому дата, звёзды,
     лайки, вариант, автор, текст (с дополнением покупателя и ответами), ссылки на фото (смотреть — shop_images).
     sort: useful (по умолчанию), new, high, low. with_media=True — только с фото (фильтр сайта).
     По 10 на страницу (другой размер сайт не принимает), page=2, 3… Видео у отзывов API не отдаёт.
@@ -1287,7 +1293,10 @@ def shop_status() -> str:
     версия, профиль (новый — значит, на сайтах не выполнен вход), uv, открытые вкладки, что исправить.
     Вызови, если инструменты падают с ошибкой Chrome или сайты ведут себя как без входа."""
     import subprocess
-    r = subprocess.run([str(Path(__file__).parent / "shop-chrome"), "status"], capture_output=True, text=True, timeout=30)
+    try:
+        r = subprocess.run([str(Path(__file__).parent / "shop-chrome"), "status"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"⚠️ shop-chrome status не выполнился: {e}"
     return (r.stdout + r.stderr).strip()
 
 

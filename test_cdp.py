@@ -200,6 +200,25 @@ class TabTests(unittest.TestCase):
         tab, _ = self.tab({"result": {"result": {"type": "undefined"}}})
         self.assertIsNone(tab.js("void 0"))
 
+    def test_js_retries_once_when_the_tab_is_mid_navigation(self):
+        tab, ws = self.tab({"error": {"code": -32000, "message": "Inspected target navigated or closed"}}, value("ok"))
+        self.assertEqual(tab.js("1 + 1"), "ok")
+        self.assertEqual(ws.expressions(), ["1 + 1", "1 + 1"])
+        self.assertEqual(self.clock.slept, [0.5])
+
+    def test_js_raises_when_the_navigation_error_persists(self):
+        error = {"error": {"code": -32000, "message": "Inspected target navigated or closed"}}
+        tab, ws = self.tab(error, error)
+        with self.assertRaisesRegex(RuntimeError, "Inspected target navigated or closed"):
+            tab.js("1 + 1")
+        self.assertEqual(len(ws.expressions()), 2)
+
+    def test_other_js_errors_are_not_retried(self):
+        tab, ws = self.tab(FAILED, value("ok"))
+        with self.assertRaisesRegex(RuntimeError, "Execution context was destroyed"):
+            tab.js("1 + 1")
+        self.assertEqual(len(ws.expressions()), 1)
+
     # open and close
     def test_close_frees_the_socket_and_the_site_lock_once(self):
         lock = MagicMock()

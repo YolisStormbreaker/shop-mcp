@@ -178,7 +178,7 @@ def reviews(id_or_url, sort="useful", with_media=False, page=1, limit=20):
     tab = tab_for("technopark.ru")
     try:
         got = _listing(_graphql(tab, url, 6))
-        other = bool(got) and (page > 1 or sort != "useful")
+        other = page > 1 or sort != "useful"
         if other:   # Apollo answers page 1 / useful from its cache: only another page or sort goes to the site
             got = _listing(_graphql(tab, None, 1, total=3, js=_reviews_js(sort, page)))
     finally:

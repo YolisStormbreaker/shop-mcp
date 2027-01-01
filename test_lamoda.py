@@ -255,6 +255,8 @@ SCARF_CART = {"total_quantity": 2, "total_price": 3000, "packages": [{"items": [
 SCARF_TEXT = "корзина Lamoda: 2 шт, итого 3000 ₽ (со всеми скидками)\n" + CART_HEAD + "AB123XY45678ONE\t2\t3000\t\t\tШарф\t"
 SIZES = [{"sku": "MP002XW0ABCDE420", "title": "42", "brand": "XS", "stock": 3}, {"sku": "MP002XW0ABCDE440", "title": "44", "brand": "44", "stock": 0},
          {"sku": "MP002XW0ABCDE460", "title": "46", "brand": "", "stock": 1}]
+NO_SIZES = "у товара нет размеров, которые можно заказать: в корзину не положить"      # not the bot-check text
+GEO_MISSING = "⚠️ не нашёл регион доставки Lamoda (cookie gd_aoid): открой сайт и выбери город"
 SIZE_NAMES = "42 (XS): 3 шт, 44: 0 шт, 46: 1 шт"
 SIZES_JS = ("(window.__NUXT__?.payload?.state?.payload?.product?.sizes || [])"
             ".map(s => ({sku: s.sku, title: s.title, brand: s.brand_title || '', stock: s.stock_quantity || 0}))")
@@ -353,7 +355,7 @@ class LamodaCartTests(unittest.TestCase):
                 ("XL", SIZES, "нет размера «XL»; есть: " + SIZE_NAMES),
                 ("44", SIZES, "размер 44 закончился; есть: " + SIZE_NAMES),
                 (None, [{**SIZES[0], "stock": 0}], "размер 42 закончился; есть: 42 (XS): 0 шт"),
-                ("42", [], lamoda.BLOCKED), ("42", None, lamoda.BLOCKED)]:
+                ("42", [], NO_SIZES), ("42", None, NO_SIZES)]:
             got, sent, tab, _ = self.call(lamoda.add_to_cart, "MP002XW0ABCD", size, js=[sizes])
             self.assertEqual(got, want)
             self.assertEqual(sent, [])
@@ -361,7 +363,7 @@ class LamodaCartTests(unittest.TestCase):
 
     def test_add_sends_nothing_without_the_delivery_region(self):
         got, sent, tab, _ = self.add(size="42", geo="")
-        self.assertEqual(got, "⚠️ не нашёл регион доставки Lamoda (cookie gd_aoid): открой сайт и выбери город")
+        self.assertEqual(got, GEO_MISSING)
         self.assertEqual(sent, [])
         tab.close.assert_called_once()
 
@@ -379,9 +381,11 @@ class LamodaCartTests(unittest.TestCase):
         tab.goto.assert_not_called()
         tab.close.assert_called_once()
 
-    def test_remove_without_the_delivery_region_sends_no_geo(self):
-        _, sent, _, _ = self.call(lamoda.remove_from_cart, "MP002XW0ABCDE420", answers=[CART, {}, SCARF_CART], js=[""])
-        self.assertEqual(sent[1], ("POST", "/api/v1/cart/remove", '{"skus": ["MP002XW0ABCDE420"], "geo": null}'))
+    def test_remove_without_the_delivery_region_sends_nothing(self):
+        got, sent, tab, _ = self.call(lamoda.remove_from_cart, "MP002XW0ABCDE420", answers=[CART], js=[""])
+        self.assertEqual(got, GEO_MISSING)
+        self.assertEqual(sent, [GET])
+        tab.close.assert_called_once()
 
     def test_remove_not_confirmed(self):
         got, _, _, _ = self.call(lamoda.remove_from_cart, "MP002XW0ABCDE420", answers=[CART, None, CART], js=["test-aoid"])

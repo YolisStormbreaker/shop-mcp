@@ -92,6 +92,10 @@ class EldoradoItemTests(unittest.TestCase):
         tab_for.assert_not_called()
         self.assertEqual(run(eldorado.item, None, "400000001")[0], eldorado.BLOCKED)
 
+    def test_a_page_without_its_product_is_blocked(self):
+        for answer in ({"product": None}, {"product": {}}, {"delivery": []}):
+            self.assertEqual(run(eldorado.item, answer, "400000001")[0], eldorado.BLOCKED)
+
 
 REVIEWS = {"rating": 4.78, "chunk": {"total": 3, "photosCount": 2, "nextCursor": "18",
                                      "ratingsStats": {"rating1": 1, "rating2": 0, "rating3": 0, "rating4": 0, "rating5": 2},

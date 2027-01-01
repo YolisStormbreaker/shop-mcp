@@ -121,8 +121,9 @@ def search(query, tag=None, sort="popular", page=1, limit=30):
 
 
 def _section(tags, tag):
-    """The site section whose name has the tag in it («лактоз» → «Без лактозы, халяль»), else None."""
-    return next((name for name in tags if tag and tag.lower() in name.lower()), None)
+    """The site section whose name is the tag (exact, case-insensitive), else None."""
+    key = (tag or "").strip().lower()
+    return next((name for name in tags if key and name.lower() == key), None)
 
 
 def _section_products(tab, store, cat, sort, page):
@@ -341,6 +342,8 @@ IN_CART, NOT_IN = "в корзине Пятёрочки: {} — {:g} шт; ко�
 
 
 def add_to_cart(id_or_url, quantity=1):
+    if int(quantity) < 1:
+        return "quantity — сколько штук положить в корзину, от 1"
     plu = _plu(id_or_url)
     tab = _tab()
     try:

@@ -56,7 +56,7 @@ ITEM_JS = r"""
 def _new_page(tab):
     """JS condition true only once the tab shows a new document: right after navigate the old page,
     which also has snippets (similar items) and an h1, can still be there. YM rewrites the URL, so not location."""
-    return f"performance.timeOrigin !== {tab.js('performance.timeOrigin')}"
+    return f"performance.timeOrigin !== {json.dumps(tab.js('performance.timeOrigin'))}"
 
 
 def _captcha(tab, what):
