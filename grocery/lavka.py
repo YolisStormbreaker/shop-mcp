@@ -1,6 +1,6 @@
 """Яндекс Лавка (lavka.yandex.ru): the site's own JSON API, called from its tab.
 
-Every call is a POST to /api/v1/providers/… with the page's CSRF token in X-Csrf-Token-Bff (read and used inside
+Every call is a POST to /api/v1/providers/… with the page's authProxyCsrfToken in X-Csrf-Token (read and used inside
 the page, never returned) and the depot position the page itself keeps. One address has two depots with their
 own assortment, prices and carts: «Лавка у дома» (regular, 5–10 min on foot) and «Большая лавка» (supermarket,
 by car); ids of the latter are given here as «s:<id>». No reviews, ratings or barcodes on the site; nutrition
@@ -22,10 +22,10 @@ BLOCKED = "⚠️ Лавка не ответила (капча Яндекса и
 POST_JS = """(async (path, body, depot) => {
   const s = window.storeDehydratedState || {};
   const loc = (s.depotLocation || {}).locationArr;
-  const csrf = (window.__PAGE_PROPS__ || {}).csrfToken;
+  const csrf = (window.__PAGE_PROPS__ || {}).authProxyCsrfToken;
   if (!loc || !csrf) return {__error: 'no page state'};
   const r = await fetch('/api/v1/providers/' + path, {method: 'POST', credentials: 'include',
-    headers: {'Content-Type': 'application/json', 'X-Csrf-Token-Bff': csrf},
+    headers: {'Content-Type': 'application/json', 'X-Csrf-Token': csrf},
     body: JSON.stringify({position: {location: loc}, currencySign: '₽', depotType: depot, ...body})});
   const t = await r.text();
   try { return JSON.parse(t) } catch (e) { return {__error: r.status} }
@@ -167,7 +167,7 @@ def product(id_or_url):
         pace.acquire("lavka")                  # the delivery info is a second request of the same call
         info = tab.js(f"""fetch('/api/v1/providers/v2/service-info?' + new URLSearchParams({{'position[location][0]': storeDehydratedState.depotLocation.locationArr[0],
             'position[location][1]': storeDehydratedState.depotLocation.locationArr[1], depotType: {json.dumps(depot)}}}),
-            {{credentials: 'include', headers: {{'X-Csrf-Token-Bff': __PAGE_PROPS__.csrfToken}}}}).then(r => r.json()).catch(e => null)""")
+            {{credentials: 'include', headers: {{'X-Csrf-Token': __PAGE_PROPS__.authProxyCsrfToken}}}}).then(r => r.json()).catch(e => null)""")
     finally:
         tab.close()
     c = (d or {}).get("product")
